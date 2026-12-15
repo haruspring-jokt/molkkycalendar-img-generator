@@ -1,0 +1,896 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ChangeEvent, ReactNode } from "react";
+import { LaIcon } from "line-awesome/react";
+import { lasCamera } from "line-awesome/icons/las-camera";
+import { lasCalendar } from "line-awesome/icons/las-calendar";
+import { lasTrophy } from "line-awesome/icons/las-trophy";
+import { lasComment } from "line-awesome/icons/las-comment";
+import { lasExpand } from "line-awesome/icons/las-expand";
+import { lasEye } from "line-awesome/icons/las-eye";
+import { lasDownload } from "line-awesome/icons/las-download";
+import { lasCopy } from "line-awesome/icons/las-copy";
+import { lasPlus } from "line-awesome/icons/las-plus";
+import { lasTrash } from "line-awesome/icons/las-trash";
+import { lasTimes } from "line-awesome/icons/las-times";
+import { lasImage } from "line-awesome/icons/las-image";
+import {
+  INFO_WIDTH_MAX,
+  INFO_WIDTH_MIN,
+  initialForm,
+  parseFormData,
+  newRank,
+} from "./model";
+import type { FormData, Rank } from "./model";
+import {
+  backgroundNames,
+  loadAssets,
+  loadBackground,
+  renderImage,
+} from "./render";
+import type { Assets, Crop } from "./render";
+import logoUrl from "../asset/parts/jaja_logo.svg";
+
+const STORAGE_KEY = "molkky-tulos-draft-v1";
+
+function readDraft(): { form: FormData; message: string } {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return { form: initialForm(), message: "" };
+    const parsed: unknown = JSON.parse(saved);
+    const form = parseFormData(parsed);
+    if (form) return { form, message: "" };
+    return {
+      form: initialForm(),
+      message:
+        "保存された入力内容の形式を読み取れませんでした。新しい入力を表示しています。",
+    };
+  } catch {
+    return {
+      form: initialForm(),
+      message:
+        "保存された入力内容を読み込めませんでした。新しい入力を表示しています。",
+    };
+  }
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="label">{label}</span>
+      <span className="control">{children}</span>
+    </label>
+  );
+}
+
+function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) =>
+        blob
+          ? resolve(blob)
+          : reject(new Error("PNG画像を生成できませんでした。")),
+      "image/png",
+    );
+  });
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "操作に失敗しました。";
+}
+
+function App() {
+  const [draft] = useState(readDraft);
+  const [form, setForm] = useState<FormData>(draft.form);
+  const [message, setMessage] = useState(draft.message);
+  const [assets, setAssets] = useState<Assets | null>(null);
+  const [background, setBackground] = useState<{
+    name: string;
+    image: HTMLImageElement;
+  } | null>(null);
+  const [backgroundError, setBackgroundError] = useState("");
+  const [fontsReady, setFontsReady] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [crop, setCrop] = useState<Crop>({ x: 50, y: 50, zoom: 1 });
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const modalCanvasRef = useRef<HTMLCanvasElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadAssets()
+      .then((loaded) => {
+        if (active) setAssets(loaded);
+      })
+      .catch((error: unknown) => {
+        if (active) setMessage(messageOf(error));
+      });
+    const loadFonts = async () => {
+      try {
+        await Promise.all([
+          document.fonts.load('700 32px "Chakra Petch"'),
+          document.fonts.load('italic 700 32px "Chakra Petch"'),
+          document.fonts.load('700 32px "Noto Sans JP"', "大会結果"),
+          document.fonts.load('700 32px "Noto Serif JP"', "コメント"),
+          document.fonts.load('400 32px "Noto Sans JP"', "大会結果"),
+          document.fonts.load('500 32px "Noto Sans JP"', "大会結果"),
+          document.fonts.load('400 32px "Chakra Petch"'),
+        ]);
+        await document.fonts.ready;
+      } catch {
+        if (active)
+          setMessage(
+            "Webフォントを読み込めませんでした。代替フォントで表示します。",
+          );
+      } finally {
+        if (active) setFontsReady(true);
+      }
+    };
+    void loadFonts();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setBackground(null);
+    setBackgroundError("");
+    loadBackground(form.background)
+      .then((image) => {
+        if (active) setBackground({ name: form.background, image });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          const detail = messageOf(error);
+          setBackgroundError(detail);
+          setMessage(detail);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [form.background]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+    } catch {
+      setMessage(
+        "入力内容をブラウザーに保存できませんでした。再読み込みすると内容が失われる可能性があります。",
+      );
+    }
+  }, [form]);
+
+  useEffect(() => {
+    if (!file) {
+      setPhoto(null);
+      setPhotoLoading(false);
+      return;
+    }
+    let active = true;
+    setPhoto(null);
+    setPhotoLoading(true);
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      if (active) {
+        setPhoto(image);
+        setPhotoLoading(false);
+      }
+    };
+    image.onerror = () => {
+      if (active) {
+        setPhotoLoading(false);
+        setMessage("写真を読み込めませんでした。別の画像を選択してください。");
+      }
+    };
+    image.src = url;
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  useLayoutEffect(() => {
+    if (
+      !assets ||
+      !background ||
+      background.name !== form.background ||
+      !fontsReady ||
+      !canvasRef.current ||
+      photoLoading
+    )
+      return;
+    try {
+      renderImage(
+        canvasRef.current,
+        assets,
+        background.image,
+        form,
+        photo,
+        crop,
+      );
+      if (previewOpen && modalCanvasRef.current) {
+        renderImage(
+          modalCanvasRef.current,
+          assets,
+          background.image,
+          form,
+          photo,
+          crop,
+        );
+      }
+    } catch (error) {
+      setMessage(messageOf(error));
+    }
+  }, [
+    assets,
+    background,
+    fontsReady,
+    form,
+    photo,
+    crop,
+    photoLoading,
+    previewOpen,
+  ]);
+
+  function updateField(
+    key: Exclude<keyof FormData, "ranks" | "infoWidth">,
+    value: string,
+  ) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateRank(id: string, change: Partial<Rank>) {
+    setForm((current) => ({
+      ...current,
+      ranks: current.ranks.map((rank) =>
+        rank.id === id ? { ...rank, ...change } : rank,
+      ),
+    }));
+  }
+
+  function addRank() {
+    const used = new Set(
+      form.ranks
+        .filter((rank) => rank.customRank === null)
+        .map((rank) => rank.rank),
+    );
+    const next = Array.from({ length: 16 }, (_, index) => index + 1).find(
+      (rank) => !used.has(rank),
+    );
+    const rank = newRank(next ?? 1);
+    if (next === undefined) {
+      rank.customRank = "";
+    }
+    setForm((current) => ({ ...current, ranks: [...current.ranks, rank] }));
+  }
+
+  function changePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setMessage("画像ファイルを選択してください。");
+      event.target.value = "";
+      return;
+    }
+    setMessage("");
+    setCrop({ x: 50, y: 50, zoom: 1 });
+    setFile(selected);
+  }
+
+  const ready = Boolean(
+    assets &&
+    background &&
+    background.name === form.background &&
+    fontsReady &&
+    !photoLoading &&
+    (!file || photo),
+  );
+
+  function openPreview() {
+    if (!dialogRef.current || dialogRef.current.open) return;
+    dialogRef.current.showModal();
+    setPreviewOpen(true);
+  }
+
+  async function download() {
+    if (!canvasRef.current || !ready) return;
+    try {
+      const blob = await pngBlob(canvasRef.current);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "molkky-result.png";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage("PNG画像をダウンロードしました。");
+    } catch (error) {
+      setMessage(messageOf(error));
+    }
+  }
+
+  async function copy() {
+    if (!canvasRef.current || !ready) return;
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+      setMessage(
+        "このブラウザーでは画像のコピーに対応していません。PNGをダウンロードしてください。",
+      );
+      return;
+    }
+    try {
+      const item = new ClipboardItem({
+        "image/png": pngBlob(canvasRef.current),
+      });
+      await navigator.clipboard.write([item]);
+      setMessage("画像をクリップボードにコピーしました。");
+    } catch (error) {
+      setMessage(
+        `画像をコピーできませんでした。ブラウザーの権限を確認するか、PNGをダウンロードしてください。${error instanceof Error ? ` (${error.message})` : ""}`,
+      );
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="site-header">
+        <div className="header-inner">
+          <div className="brand">
+            <span className="brand-mark">
+              <img src={logoUrl} alt="" />
+            </span>
+            <div>
+              <strong>Mölkky Tulos</strong>
+              <small>
+                全国モルックカレンダー モルック大会画像ジェネレーター
+              </small>
+            </div>
+          </div>
+          <span className="tag is-light">BETA</span>
+        </div>
+      </header>
+      <main className="workspace">
+        <div className="intro">
+          <div>
+            <h1 className="title is-3">モルック大会の結果を画像にしよう</h1>
+            <p>大会に参加した記録を残そう。シェアできる画像を作成します。</p>
+          </div>
+          <span className="intro-note">
+            入力内容はこのブラウザーに保存されます
+          </span>
+        </div>
+        <div className="workspace-grid">
+          <section className="preview-column" aria-label="画像プレビュー">
+            <div className="preview-heading">
+              <h2 className="title is-5">
+                <LaIcon icon={lasEye} /> 画像プレビュー
+              </h2>
+              <button
+                className="button is-light is-small preview-popup-button"
+                type="button"
+                onClick={openPreview}
+                disabled={!ready}
+              >
+                <LaIcon icon={lasExpand} /> 拡大
+              </button>
+            </div>
+            <div className="preview-frame">
+              <canvas
+                ref={canvasRef}
+                width={1080}
+                height={1350}
+                aria-label="大会結果画像のプレビュー"
+              />
+              {(!assets ||
+                !background ||
+                background.name !== form.background ||
+                !fontsReady ||
+                photoLoading) && (
+                  <div className="loading-overlay">
+                    {backgroundError || "画像を準備しています…"}
+                  </div>
+                )}
+            </div>
+            <p className="preview-hint">入力内容はプレビューに反映されます。</p>
+            <div className="export-actions">
+              <button
+                className="button is-primary export-primary"
+                type="button"
+                onClick={() => void download()}
+                disabled={!ready}
+              >
+                <LaIcon icon={lasDownload} /> ダウンロード
+              </button>
+              <button
+                className="button is-light export-secondary"
+                type="button"
+                onClick={() => void copy()}
+                disabled={!ready}
+              >
+                <LaIcon icon={lasCopy} /> 画像をコピー
+              </button>
+            </div>
+            {message && (
+              <div className="status-message" role="status">
+                {message}
+              </div>
+            )}
+          </section>
+
+          <div className="form-column">
+            <section className="editor-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasCamera} />
+                </span>
+                <h2 className="title is-5">メイン写真</h2>
+              </div>
+              <input
+                ref={fileRef}
+                id="photo"
+                className="file-input-native"
+                type="file"
+                accept="image/*"
+                onChange={changePhoto}
+              />
+              <div className="photo-actions">
+                <label htmlFor="photo" className="button is-light">
+                  <LaIcon icon={lasCamera} />{" "}
+                  {file ? "写真を変更" : "写真を選択"}
+                </label>
+                <span className="file-name-text">
+                  {file?.name ?? "未選択時はデフォルト画像が使用されます"}
+                </span>
+                {file && (
+                  <button
+                    className="button is-ghost is-small"
+                    type="button"
+                    onClick={() => {
+                      setFile(null);
+                      if (fileRef.current) fileRef.current.value = "";
+                    }}
+                  >
+                    <LaIcon icon={lasTrash} /> 削除
+                  </button>
+                )}
+              </div>
+              {file && (
+                <div className="crop-controls">
+                  <Field label={`拡大 ${crop.zoom.toFixed(1)}倍`}>
+                    <input
+                      className="slider"
+                      type="range"
+                      min="1"
+                      max="3"
+                      step="0.1"
+                      value={crop.zoom}
+                      onChange={(event) =>
+                        setCrop({ ...crop, zoom: Number(event.target.value) })
+                      }
+                    />
+                  </Field>
+                  <Field label="左右の位置">
+                    <input
+                      className="slider"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={crop.x}
+                      onChange={(event) =>
+                        setCrop({ ...crop, x: Number(event.target.value) })
+                      }
+                    />
+                  </Field>
+                  <Field label="上下の位置">
+                    <input
+                      className="slider"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={crop.y}
+                      onChange={(event) =>
+                        setCrop({ ...crop, y: Number(event.target.value) })
+                      }
+                    />
+                  </Field>
+                </div>
+              )}
+            </section>
+
+            <section className="editor-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasImage} />
+                </span>
+                <h2 className="title is-5">テンプレート</h2>
+              </div>
+              <Field label="">
+                <span className="select is-fullwidth">
+                  <select
+                    aria-label="背景画像"
+                    value={form.background}
+                    onChange={(e) => {
+                      setMessage("");
+                      updateField("background", e.target.value);
+                    }}
+                  >
+                    {!backgroundNames.includes(form.background) && (
+                      <option value={form.background} disabled>
+                        {form.background}（見つかりません）
+                      </option>
+                    )}
+                    {backgroundNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </Field>
+            </section>
+
+            <section className="editor-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasCalendar} />
+                </span>
+                <h2 className="title is-5">大会情報</h2>
+              </div>
+              <Field label="幅">
+                <input
+                  className="slider"
+                  type="range"
+                  min={INFO_WIDTH_MIN}
+                  max={INFO_WIDTH_MAX}
+                  step="1"
+                  value={form.infoWidth}
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      infoWidth: Number(e.target.value),
+                    }))
+                  }
+                />
+                <span className="width-hint">
+                  {form.infoWidth} px（残りは順位欄）
+                </span>
+              </Field>
+              <div className="fields-grid">
+                <Field label="大会名">
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    value={form.title}
+                    onChange={(e) => updateField("title", e.target.value)}
+                    placeholder="大会名を入力"
+                  />
+                </Field>
+                <Field label="シリーズ名・ハッシュタグ">
+                  <input
+                    className="input"
+                    value={form.series}
+                    onChange={(e) => updateField("series", e.target.value)}
+                    placeholder="#シリーズ名"
+                  />
+                </Field>
+                <Field label="主催者">
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    value={form.organizer}
+                    onChange={(e) => updateField("organizer", e.target.value)}
+                    placeholder="主催者名"
+                  />
+                </Field>
+                <Field label="開催日">
+                  <input
+                    className="input"
+                    type="date"
+                    value={form.date}
+                    onChange={(e) => updateField("date", e.target.value)}
+                  />
+                </Field>
+                <Field label="開催地">
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    value={form.location}
+                    onChange={(e) => updateField("location", e.target.value)}
+                    placeholder="都道府県や会場名を入力"
+                  />
+                </Field>
+                <Field label="競技種別">
+                  <span className="select is-fullwidth">
+                    <select
+                      value={form.eventType}
+                      onChange={(e) => updateField("eventType", e.target.value)}
+                    >
+                      <option value="個人戦">個人戦</option>
+                      <option value="チーム戦">チーム戦</option>
+                      <option value="団体戦">団体戦</option>
+                      <option value="その他">その他</option>
+                      <option value="">表示しない</option>
+                    </select>
+                  </span>
+                </Field>
+                <Field label="参加人数・チーム数">
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    value={form.participants}
+                    onChange={(e) =>
+                      updateField("participants", e.target.value)
+                    }
+                    placeholder="例：32人"
+                  />
+                </Field>
+              </div>
+            </section>
+
+            <section className="editor-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasTrophy} />
+                </span>
+                <h2 className="title is-5">大会結果</h2>
+              </div>
+              <p className="card-description">
+                同順位の選手・チームは、名前を改行するか、順位を追加して入力できます。
+              </p>
+              <div className="rank-list">
+                {form.ranks.map((rank) => (
+                  <div className="rank-editor" key={rank.id}>
+                    <div className="rank-top">
+                      <label className="rank-select-label">
+                        順位{" "}
+                        <span className="select is-small">
+                          <select
+                            aria-label="順位"
+                            value={
+                              rank.customRank === null
+                                ? String(rank.rank)
+                                : "other"
+                            }
+                            onChange={(e) =>
+                              updateRank(
+                                rank.id,
+                                e.target.value === "other"
+                                  ? { customRank: "" }
+                                  : {
+                                    rank: Number(e.target.value),
+                                    customRank: null,
+                                  },
+                              )
+                            }
+                          >
+                            {Array.from({ length: 16 }, (_, index) => (
+                              <option key={index + 1} value={index + 1}>
+                                {index + 1}位
+                              </option>
+                            ))}
+                            <option value="other">その他</option>
+                          </select>
+                        </span>
+                      </label>
+                      <button
+                        className="button is-ghost is-small"
+                        type="button"
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            ranks: current.ranks.filter(
+                              (item) => item.id !== rank.id,
+                            ),
+                          }))
+                        }
+                      >
+                        <LaIcon icon={lasTrash} /> 削除
+                      </button>
+                    </div>
+                    {rank.customRank !== null && (
+                      <Field label="順位の数字">
+                        <input
+                          className="input"
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={rank.customRank}
+                          onChange={(e) =>
+                            updateRank(rank.id, { customRank: e.target.value })
+                          }
+                          placeholder="例：17"
+                        />
+                      </Field>
+                    )}
+                    <label className="checkbox highlight-check">
+                      <input
+                        type="checkbox"
+                        checked={rank.highlighted}
+                        onChange={(e) =>
+                          updateRank(rank.id, { highlighted: e.target.checked })
+                        }
+                      />{" "}
+                      強調表示する
+                    </label>
+                    <Field label="選手名・チーム名">
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={rank.names}
+                        onChange={(e) =>
+                          updateRank(rank.id, { names: e.target.value })
+                        }
+                        placeholder="名前を入力（同順位は改行）"
+                      />
+                    </Field>
+                    <div className="rank-detail-grid">
+                      <Field label="獲得ポイント">
+                        <input
+                          className="input"
+                          value={rank.points}
+                          onChange={(e) =>
+                            updateRank(rank.id, {
+                              points: e.target.value,
+                              showPoints: Boolean(e.target.value.trim()),
+                            })
+                          }
+                          placeholder="例：32"
+                        />
+                      </Field>
+                      <label className="checkbox detail-check">
+                        <input
+                          type="checkbox"
+                          aria-label="獲得ポイントを表示"
+                          checked={rank.showPoints}
+                          onChange={(e) =>
+                            updateRank(rank.id, {
+                              showPoints: e.target.checked,
+                            })
+                          }
+                        />{" "}
+                      </label>
+                      <Field label="所属">
+                        <input
+                          className="input"
+                          value={rank.affiliation}
+                          onChange={(e) =>
+                            updateRank(rank.id, {
+                              affiliation: e.target.value,
+                              showAffiliation: Boolean(e.target.value.trim()),
+                            })
+                          }
+                        />
+                      </Field>
+                      <label className="checkbox detail-check">
+                        <input
+                          type="checkbox"
+                          aria-label="所属を表示"
+                          checked={rank.showAffiliation}
+                          onChange={(e) =>
+                            updateRank(rank.id, {
+                              showAffiliation: e.target.checked,
+                            })
+                          }
+                        />{" "}
+                      </label>
+                      <Field label="活動エリア">
+                        <input
+                          className="input"
+                          value={rank.area}
+                          onChange={(e) =>
+                            updateRank(rank.id, {
+                              area: e.target.value,
+                              showArea: Boolean(e.target.value.trim()),
+                            })
+                          }
+                        />
+                      </Field>
+                      <label className="checkbox detail-check">
+                        <input
+                          type="checkbox"
+                          aria-label="活動エリアを表示"
+                          checked={rank.showArea}
+                          onChange={(e) =>
+                            updateRank(rank.id, { showArea: e.target.checked })
+                          }
+                        />{" "}
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button
+                className="button is-light add-rank"
+                type="button"
+                onClick={addRank}
+              >
+                <LaIcon icon={lasPlus} /> 順位を追加
+              </button>
+            </section>
+
+            <section className="editor-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasComment} />
+                </span>
+                <h2 className="title is-5">コメント</h2>
+              </div>
+              <Field label="コメント">
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  value={form.comment}
+                  onChange={(e) => updateField("comment", e.target.value)}
+                  placeholder="大会の感想などを入力"
+                />
+              </Field>
+              <Field label="画像作成者名">
+                <input
+                  className="input"
+                  value={form.author}
+                  onChange={(e) => updateField("author", e.target.value)}
+                  placeholder="作成者名を入力"
+                />
+              </Field>
+            </section>
+          </div>
+        </div>
+      </main>
+      <button
+        className="floating-preview"
+        type="button"
+        onClick={openPreview}
+        disabled={!ready}
+        aria-label="画像プレビューを開く"
+      >
+        <LaIcon icon={lasEye} />
+        <span>プレビュー</span>
+      </button>
+      <dialog
+        className="preview-dialog"
+        ref={dialogRef}
+        aria-labelledby="modal-preview-title"
+        onClose={() => setPreviewOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.currentTarget.close();
+          }
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <div className="modal-preview-heading">
+          <h2 id="modal-preview-title" className="title is-5">
+            <LaIcon icon={lasEye} /> 画像プレビュー
+          </h2>
+          <button
+            className="button is-light"
+            type="button"
+            aria-label="プレビューを閉じる"
+            onClick={() => dialogRef.current?.close()}
+          >
+            <LaIcon icon={lasTimes} />
+          </button>
+        </div>
+        <canvas
+          ref={modalCanvasRef}
+          width={1080}
+          height={1350}
+          aria-label="拡大された大会結果画像"
+        />
+      </dialog>
+      <footer className="site-footer">
+        Mölkky Tulos · 全国モルックカレンダー
+      </footer>
+    </div>
+  );
+}
+
+export default App;
