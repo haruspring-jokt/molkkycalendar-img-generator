@@ -11,6 +11,8 @@ import headerLeftUrl from "../asset/parts/header_left.svg";
 import headerRightUrl from "../asset/parts/header_right.svg";
 import tournamentInfoUrl from "../asset/parts/tournament_info.svg";
 import footerLeftUrl from "../asset/parts/footer_left.svg";
+import quoteStartUrl from "../asset/parts/quote_start.svg";
+import quoteEndUrl from "../asset/parts/quote_end.svg";
 
 export type Assets = {
   defaultPhoto: HTMLImageElement;
@@ -22,6 +24,8 @@ export type Assets = {
   headerRight: HTMLImageElement;
   tournamentInfo: HTMLImageElement;
   footerLeft: HTMLImageElement;
+  quoteStart: HTMLImageElement;
+  quoteEnd: HTMLImageElement;
 };
 
 export type Crop = { x: number; y: number; zoom: number };
@@ -71,6 +75,8 @@ export async function loadAssets(): Promise<Assets> {
     headerRight,
     tournamentInfo,
     footerLeft,
+    quoteStart,
+    quoteEnd,
   ] = await Promise.all([
     loadImage(defaultPhotoUrl),
     loadImage(noImageUrl),
@@ -81,6 +87,8 @@ export async function loadAssets(): Promise<Assets> {
     loadImage(headerRightUrl),
     loadImage(tournamentInfoUrl),
     loadImage(footerLeftUrl),
+    loadImage(quoteStartUrl),
+    loadImage(quoteEndUrl),
   ]);
   if (
     !defaultPhoto ||
@@ -91,7 +99,9 @@ export async function loadAssets(): Promise<Assets> {
     !headerLeft ||
     !headerRight ||
     !tournamentInfo ||
-    !footerLeft
+    !footerLeft ||
+    !quoteStart ||
+    !quoteEnd
   ) {
     throw new Error("画像素材を読み込めませんでした。");
   }
@@ -105,6 +115,8 @@ export async function loadAssets(): Promise<Assets> {
     headerRight,
     tournamentInfo,
     footerLeft,
+    quoteStart,
+    quoteEnd,
   };
 }
 
@@ -236,15 +248,19 @@ type TextLine = {
   weight: number;
   color: string;
   gap: number;
+  indent: number;
+  align: "left" | "right";
 };
 
 function drawInfo(
   ctx: CanvasRenderingContext2D,
+  assets: Assets,
   form: FormData,
   startY: number,
   maxHeight: number,
 ) {
   const rows: TextLine[] = [];
+  let commentRange: { start: number; end: number } | null = null;
   const add = (
     text: string,
     size: number,
@@ -252,20 +268,44 @@ function drawInfo(
     family = "Noto Sans JP",
     gap = 6,
     typography = false,
+    indent = 0,
+    lineGap = gap,
+    align: "left" | "right" = "left",
   ) => {
     if (!text.trim()) return;
     setFont(ctx, size, family, weight);
-    for (const line of linesFor(ctx, text, form.infoWidth, typography)) {
-      rows.push({ text: line, size, family, weight, color: "#fffaf3", gap });
+    const lines = linesFor(
+      ctx,
+      text,
+      form.infoWidth - indent,
+      typography,
+    );
+    for (const [index, line] of lines.entries()) {
+      rows.push({
+        text: line,
+        size,
+        family,
+        weight,
+        color: "#fffaf3",
+        gap: index < lines.length - 1 ? lineGap : gap,
+        indent,
+        align,
+      });
     }
   };
-  add(form.title, 28, 700);
+  add(form.title, 28, 700, "Noto Sans JP", 6, false, 0, 0);
   add(form.series.replace(/[ \t\u3000]+/g, "\n"), 21, 400);
   if (form.organizer.trim())
-    add(`by ${form.organizer}`, 23, 500, "Noto Sans JP", 15);
+    add(`${form.organizer}`, 23, 500, "Noto Sans JP", 6, false, 0, 0);
   add(
     [form.date.replaceAll("-", "."), form.location].filter(Boolean).join(" "),
     23,
+    500,
+    "Noto Sans JP",
+    6,
+    false,
+    0,
+    0,
   );
   const participantUnit =
     form.eventType === "個人戦"
@@ -279,24 +319,46 @@ function drawInfo(
   add([form.eventType, participantLabel].filter(Boolean).join("・"), 23);
   if (form.comment.trim()) {
     const lastInfoRow = rows.at(-1);
-    if (lastInfoRow) lastInfoRow.gap += 24;
-    add(`“ ${form.comment} ”`, 29, 700, "Noto Serif JP", 8, true);
-    if (form.author.trim()) add(`── Comment by ${form.author}`, 18, 400);
+    if (lastInfoRow) lastInfoRow.gap += 36;
+    const start = rows.length;
+    add(form.comment, 29, 700, "Noto Serif JP", 8, true, 12);
+    if (rows.length > start) commentRange = { start, end: rows.length };
+    if (form.author.trim())
+      add(`── ${form.author}`, 18, 400, "Noto Sans JP", 6, false, 0, 6, "right");
   }
-  const totalHeight = rows.reduce(
-    (sum, row) => sum + row.size * 1.3 + row.gap,
-    0,
-  );
+  const rowY: number[] = [];
+  const totalHeight = rows.reduce((sum, row, index) => {
+    rowY[index] = sum;
+    return sum + row.size * 1.3 + row.gap;
+  }, 0);
   const scale = Math.min(1, maxHeight / Math.max(totalHeight, 1));
+  const quoteSize = 36;
   ctx.save();
   ctx.translate(27, startY);
   ctx.scale(scale, scale);
-  let y = 0;
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
+    const y = rowY[index] ?? 0;
+    if (commentRange?.start === index) {
+      ctx.drawImage(assets.quoteStart, 0, y - 38, quoteSize, quoteSize);
+    }
     setFont(ctx, row.size, row.family, row.weight);
     ctx.fillStyle = row.color;
-    ctx.fillText(row.text, 0, y, form.infoWidth);
-    y += row.size * 1.3 + row.gap;
+    ctx.textAlign = row.align;
+    ctx.fillText(
+      row.text,
+      row.align === "right" ? form.infoWidth : row.indent,
+      y,
+      form.infoWidth - row.indent,
+    );
+    if (commentRange?.end === index + 1) {
+      ctx.drawImage(
+        assets.quoteEnd,
+        form.infoWidth - 12,
+        y + 4,
+        quoteSize,
+        quoteSize,
+      );
+    }
   }
   ctx.restore();
 }
@@ -516,7 +578,6 @@ export function renderImage(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("画像の描画を開始できませんでした。");
   const photoOffset = form.photoHeight - PHOTO_HEIGHT_DEFAULT;
-  const infoY = 755 + photoOffset;
   const rankY = 670 + photoOffset;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.textBaseline = "top";
@@ -530,7 +591,20 @@ export function renderImage(
     photo ? crop : { x: 50, y: 50, zoom: 1 },
     form.photoHeight,
   );
-  ctx.drawImage(assets.tournamentInfo, 0, 518 + photoOffset, 398, 398);
+  const tournamentInfoSize = 398;
+  const tournamentInfoGap = 18;
+  const tournamentInfoY =
+    50 +
+    form.photoHeight -
+    tournamentInfoGap -
+    (40.9375 / 75) * tournamentInfoSize;
+  ctx.drawImage(
+    assets.tournamentInfo,
+    0,
+    tournamentInfoY,
+    tournamentInfoSize,
+    tournamentInfoSize,
+  );
   ctx.drawImage(assets.upperLeft, 26, 70, 53, 53);
   ctx.drawImage(assets.bottomRight, 1002, form.photoHeight - 26.5, 53, 53);
   ctx.drawImage(assets.stick, 895, 58, 160, 160);
@@ -548,7 +622,7 @@ export function renderImage(
     ctx.fillText("NO IMAGE", 540, 430 + photoOffset);
     ctx.textAlign = "left";
   }
-  drawInfo(ctx, form, infoY, 550 - photoOffset);
+  drawInfo(ctx, assets, form, rankY, 1300 - rankY);
   drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
   ctx.drawImage(assets.footerLeft, 0, 1154, 345, 345);
   drawPointsNotice(ctx, form.ranks);

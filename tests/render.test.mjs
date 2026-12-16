@@ -55,6 +55,7 @@ function render(form, background, drawnImages = [], imageCalls = []) {
         absoluteY: transform.y + y * transform.sy,
         font: this.font,
         color: this.fillStyle,
+        textAlign: this.textAlign,
         baseline: this.textBaseline,
       });
     },
@@ -91,6 +92,8 @@ function render(form, background, drawnImages = [], imageCalls = []) {
       "headerRight",
       "tournamentInfo",
       "footerLeft",
+      "quoteStart",
+      "quoteEnd",
     ].map((name) => [name, name === "defaultPhoto" ? photo : { name }]),
   );
   renderImage(canvas, assets, background ?? { name: "background" }, form, null, {
@@ -111,7 +114,7 @@ test("PNG backgrounds are selectable and the chosen image is drawn", async () =>
   assert.equal(drawnImages[0], selected);
 });
 
-test("header SVGs are enlarged, cropped, and drawn below the photo", () => {
+test("header SVGs are drawn below the photo and the tournament label leaves a gap at the photo edge", () => {
   const form = initialForm();
   const imageCalls = [];
   render(form, undefined, [], imageCalls);
@@ -119,10 +122,18 @@ test("header SVGs are enlarged, cropped, and drawn below the photo", () => {
     imageCalls.find((call) => call.image.name === name)?.args;
   assert.deepEqual(drawFor("headerLeft"), [0, 46, 100, 16, 0, -10, 422, 81]);
   assert.deepEqual(drawFor("headerRight"), [0, 46, 100, 12, 650, -5, 430, 95]);
-  assert.deepEqual(drawFor("tournamentInfo"), [0, 518, 398, 398]);
+  assert.deepEqual(drawFor("tournamentInfo"), [
+    0,
+    50 + form.photoHeight - 18 - (40.9375 / 75) * 398,
+    398,
+    398,
+  ]);
   assert.deepEqual(drawFor("footerLeft"), [0, 1154, 345, 345]);
   const photoIndex = imageCalls.findIndex(
     (call) => call.image.name === "photo",
+  );
+  const tournamentInfoIndex = imageCalls.findIndex(
+    (call) => call.image.name === "tournamentInfo",
   );
   assert.ok(
     imageCalls.findIndex((call) => call.image.name === "headerLeft") <
@@ -132,6 +143,7 @@ test("header SVGs are enlarged, cropped, and drawn below the photo", () => {
     imageCalls.findIndex((call) => call.image.name === "headerRight") <
     photoIndex,
   );
+  assert.ok(photoIndex < tournamentInfoIndex);
 });
 
 test("photo height adjusts its crop and moves the lower sections together", () => {
@@ -151,7 +163,7 @@ test("photo height adjusts its crop and moves the lower sections together", () =
   assert.deepEqual(tallerPhotoDraw.slice(4), [0, 50, 1080, 650]);
   assert.deepEqual(imageDraw(tallerImageCalls, "tournamentInfo"), [
     0,
-    560.5,
+    50 + form.photoHeight - 18 - (40.9375 / 75) * 398,
     398,
     398,
   ]);
@@ -163,8 +175,12 @@ test("photo height adjusts its crop and moves the lower sections together", () =
   ]);
   const defaultEvent = defaultCalls.find((call) => call.text === "個人戦");
   const tallerEvent = tallerCalls.find((call) => call.text === "個人戦");
+  const defaultTitle = defaultCalls.find((call) => call.text === "モルック大会");
+  const tallerTitle = tallerCalls.find((call) => call.text === "モルック大会");
   const defaultRank = defaultCalls.find((call) => call.text === "優勝者");
   const tallerRank = tallerCalls.find((call) => call.text === "優勝者");
+  assert.equal(defaultTitle.absoluteY, 670);
+  assert.equal(tallerTitle.absoluteY, 712.5);
   assert.equal(tallerEvent.absoluteY - defaultEvent.absoluteY, 42.5);
   assert.equal(tallerRank.absoluteY - defaultRank.absoluteY, 42.5);
 });
@@ -216,7 +232,7 @@ test("event text preserves line breaks, splits series on spaces, and separates t
     "#first",
     "#second",
     "#third",
-    "by 主催者一",
+    "主催者一",
     "主催者二",
     "2026.06.01 東京",
     "会場",
@@ -224,8 +240,81 @@ test("event text preserves line breaks, splits series on spaces, and separates t
     assert.ok(texts.includes(text), text);
   }
   const event = calls.find((call) => call.text === "個人戦");
-  const comment = calls.find((call) => call.text === "“ 楽しかった ”");
+  const comment = calls.find((call) => call.text === "楽しかった");
   assert.ok(comment.y - event.y > fontSize(event) * 1.3 + 6);
+});
+
+test("wrapped title, organizer, and location lines stay compact", () => {
+  const form = initialForm();
+  Object.assign(form, {
+    title: "大会名一行目\n大会名二行目",
+    organizer: "主催者一行目\n主催者二行目",
+    location: "開催地一行目\n開催地二行目",
+  });
+  const calls = render(form);
+  const yOf = (text) => calls.find((call) => call.text === text).y;
+  const assertCompact = (first, second, size) =>
+    assert.ok(
+      Math.abs(yOf(second) - yOf(first) - size * 1.3) < 1e-8,
+    );
+
+  assertCompact("大会名一行目", "大会名二行目", 28);
+  assertCompact("主催者一行目", "主催者二行目", 23);
+  assertCompact("開催地一行目", "開催地二行目", 23);
+});
+
+test("organizer and following event details have equal vertical spacing", () => {
+  const form = initialForm();
+  Object.assign(form, {
+    organizer: "主催者",
+    date: "2026-01-01",
+    location: "東京都",
+    participants: "30",
+  });
+  const calls = render(form);
+  const yOf = (text) => calls.find((call) => call.text === text).y;
+  const organizerToDate = yOf("2026.01.01 東京都") - yOf("主催者");
+  const dateToEvent = yOf("個人戦・30名参加") - yOf("2026.01.01 東京都");
+
+  assert.ok(Math.abs(organizerToDate - dateToEvent) < 1e-8);
+});
+
+test("comment quotes use image assets instead of text glyphs", () => {
+  const form = initialForm();
+  form.comment = "コメント本文";
+  const imageCalls = [];
+  const calls = render(form, undefined, [], imageCalls);
+
+  assert.ok(!calls.some((call) => /[“”]/u.test(call.text)));
+  const quoteStart = imageCalls.find(
+    (call) => call.image.name === "quoteStart",
+  );
+  const quoteEnd = imageCalls.find((call) => call.image.name === "quoteEnd");
+  assert.deepEqual(quoteStart.args.slice(0, 1), [0]);
+  assert.deepEqual(quoteStart.args.slice(2), [36, 36]);
+  assert.deepEqual(quoteEnd.args.slice(0, 1), [form.infoWidth - 12]);
+  assert.deepEqual(quoteEnd.args.slice(2), [36, 36]);
+
+  form.comment = "";
+  const noCommentImageCalls = [];
+  render(form, undefined, [], noCommentImageCalls);
+  assert.ok(
+    !noCommentImageCalls.some((call) =>
+      ["quoteStart", "quoteEnd"].includes(call.image.name),
+    ),
+  );
+});
+
+test("comment author is right-aligned", () => {
+  const form = initialForm();
+  form.comment = "コメント本文";
+  form.author = "画像作成者";
+  const author = render(form).find(
+    (call) => call.text === "── 画像作成者",
+  );
+
+  assert.equal(author.textAlign, "right");
+  assert.equal(author.x, form.infoWidth);
 });
 
 test("participant count uses units according to the event type", () => {
@@ -261,7 +350,7 @@ test("comment wrapping keeps punctuation and brackets together while preserving 
     assert.ok(lines.length > 1);
     assert.equal(
       lines.map((line) => line.text).join(""),
-      `“ ${comment.replaceAll("\n", "")} ”`,
+      comment.replaceAll("\n", ""),
     );
     for (const line of lines.slice(1))
       assert.doesNotMatch(line.text.trimStart(), /^[、。！？）」”]/u);
@@ -313,7 +402,7 @@ test("unbreakable punctuation sequences remain within the comment width", () => 
         Array.from(line.text).length * fontSize(line) * 0.6 > form.infoWidth,
     ),
   );
-  assert.ok(lines.every((line) => line.maxWidth === form.infoWidth));
+  assert.ok(lines.every((line) => line.maxWidth === form.infoWidth - 12));
 });
 
 test("rank labels align with names, duplicates appear once, and details follow each highlighted entry", () => {

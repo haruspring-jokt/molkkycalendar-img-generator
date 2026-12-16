@@ -6,7 +6,6 @@ import { lasCalendar } from "line-awesome/icons/las-calendar";
 import { lasTrophy } from "line-awesome/icons/las-trophy";
 import { lasComment } from "line-awesome/icons/las-comment";
 import { lasExpand } from "line-awesome/icons/las-expand";
-import { lasEye } from "line-awesome/icons/las-eye";
 import { lasDownload } from "line-awesome/icons/las-download";
 import { lasCopy } from "line-awesome/icons/las-copy";
 import { lasPlus } from "line-awesome/icons/las-plus";
@@ -387,7 +386,7 @@ function App() {
           <section className="preview-column" aria-label="画像プレビュー">
             <div className="preview-heading">
               <h2 className="title is-5">
-                <LaIcon icon={lasEye} /> 画像プレビュー
+                <LaIcon icon={lasImage} /> 画像プレビュー
               </h2>
               <button
                 className="button is-light is-small preview-popup-button"
@@ -399,12 +398,24 @@ function App() {
               </button>
             </div>
             <div className="preview-frame">
-              <canvas
-                ref={canvasRef}
-                width={1080}
-                height={1350}
-                aria-label="大会結果画像のプレビュー"
-              />
+              <div className="preview-canvas-wrap">
+                <canvas
+                  ref={canvasRef}
+                  width={1080}
+                  height={1350}
+                  aria-label="大会結果画像のプレビュー"
+                />
+              </div>
+              <button
+                className="floating-preview"
+                type="button"
+                onClick={openPreview}
+                disabled={!ready}
+                aria-label="画像プレビューを開く"
+              >
+                <LaIcon icon={lasImage} />
+                <span>プレビュー</span>
+              </button>
               {(!assets ||
                 !background ||
                 background.name !== form.background ||
@@ -808,7 +819,7 @@ function App() {
                           }
                         />{" "}
                       </label>
-                      <Field label="所属">
+                      <Field label="所属・チーム">
                         <input
                           className="input"
                           value={rank.affiliation}
@@ -832,7 +843,7 @@ function App() {
                           }
                         />{" "}
                       </label>
-                      <Field label="活動エリア">
+                      <Field label="選手の情報">
                         <input
                           className="input"
                           value={rank.area}
@@ -847,7 +858,7 @@ function App() {
                       <label className="checkbox detail-check">
                         <input
                           type="checkbox"
-                          aria-label="活動エリアを表示"
+                          aria-label="選手に関するメモを表示"
                           checked={rank.showArea}
                           onChange={(e) =>
                             updateRank(rank.id, { showArea: e.target.checked })
@@ -895,16 +906,6 @@ function App() {
           </div>
         </div>
       </main>
-      <button
-        className="floating-preview"
-        type="button"
-        onClick={openPreview}
-        disabled={!ready}
-        aria-label="画像プレビューを開く"
-      >
-        <LaIcon icon={lasEye} />
-        <span>プレビュー</span>
-      </button>
       <dialog
         className="preview-dialog"
         ref={dialogRef}
@@ -922,7 +923,7 @@ function App() {
       >
         <div className="modal-preview-heading">
           <h2 id="modal-preview-title" className="title is-5">
-            <LaIcon icon={lasEye} /> 画像プレビュー
+            <LaIcon icon={lasImage} /> 画像プレビュー
           </h2>
           <button
             className="button is-light"
