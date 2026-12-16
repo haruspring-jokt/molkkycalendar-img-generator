@@ -13,6 +13,7 @@ import { lasTrash } from "line-awesome/icons/las-trash";
 import { lasTimes } from "line-awesome/icons/las-times";
 import { lasImage } from "line-awesome/icons/las-image";
 import { lasUndo } from "line-awesome/icons/las-undo";
+import { lasBars } from "line-awesome/icons/las-bars";
 import {
   INFO_WIDTH_DEFAULT,
   INFO_WIDTH_MAX,
@@ -35,6 +36,64 @@ import type { Assets, Crop } from "./render";
 import logoUrl from "../asset/parts/jaja_logo.svg";
 
 const STORAGE_KEY = "molkky-tulos-draft-v1";
+
+const RELATED_LINK_GROUPS = [
+  {
+    id: "calendar",
+    title: "全国モルックカレンダー",
+    links: [
+      { label: "全国モルックカレンダー", href: "https://jajapatatas.com" },
+      {
+        label: "モルックオープン大会ヒストリー",
+        href: "https://jajapatatas.com/points",
+      },
+      {
+        label: "全国モルックカレンダーニュース",
+        href: "https://blog.jajapatatas.com",
+      },
+      {
+        label: "X @molkkycalendar",
+        href: "https://x.com/molkkycalendar",
+      },
+      {
+        label: "モルック画像ジェネレーター",
+        href: "https://result.jajapatatas.com",
+      },
+    ],
+  },
+  {
+    id: "channel",
+    title: "堅守速攻モルックチャンネル",
+    links: [
+      {
+        label: "YouTube @molkkyclanjajapatatas",
+        href: "https://youtube.com/@molkkyclanjajapatatas",
+      },
+      {
+        label: "X @mcjp_official",
+        href: "https://x.com/mcjp_official",
+      },
+    ],
+  },
+  {
+    id: "league",
+    title: "モルック関東プライムリーグ",
+    links: [
+      {
+        label: "モルック関東プライムリーグ",
+        href: "https://molkkyprime.com",
+      },
+      {
+        label: "X @molkkyprime",
+        href: "https://x.com/molkkyprime",
+      },
+      {
+        label: "SUZURI",
+        href: "https://suzuri.jp/haruspring_jokt/",
+      },
+    ],
+  },
+];
 
 function readDraft(): { form: FormData; message: string } {
   try {
@@ -63,6 +122,47 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className="label">{label}</span>
       <span className="control">{children}</span>
     </label>
+  );
+}
+
+function RelatedLinks({
+  className,
+  idPrefix,
+  onLinkClick,
+}: {
+  className: string;
+  idPrefix: string;
+  onLinkClick?: () => void;
+}) {
+  return (
+    <nav className={className} aria-label="関連リンク">
+      {RELATED_LINK_GROUPS.map((group) => {
+        const headingId = `${idPrefix}-${group.id}`;
+        return (
+          <section
+            className="footer-link-group"
+            aria-labelledby={headingId}
+            key={group.id}
+          >
+            <h2 id={headingId}>{group.title}</h2>
+            <ul>
+              {group.links.map((link) => (
+                <li key={link.href}>
+                  <a
+                    href={link.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={onLinkClick}
+                  >
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -98,20 +198,57 @@ function App() {
   const [photoLoading, setPhotoLoading] = useState(false);
   const [crop, setCrop] = useState<Crop>({ x: 50, y: 50, zoom: 1 });
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const modalCanvasRef = useRef<HTMLCanvasElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const linkDrawerRef = useRef<HTMLElement>(null);
+
+  function closeLinkMenu() {
+    setLinkMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!linkMenuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    menuCloseButtonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeLinkMenu();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = linkDrawerRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [linkMenuOpen]);
 
   useEffect(() => {
     let active = true;
-    loadAssets()
-      .then((loaded) => {
-        if (active) setAssets(loaded);
-      })
-      .catch((error: unknown) => {
-        if (active) setMessage(messageOf(error));
-      });
     const loadFonts = async () => {
       try {
         await Promise.all([
@@ -138,6 +275,21 @@ function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setAssets(null);
+    loadAssets(form.background)
+      .then((loaded) => {
+        if (active) setAssets(loaded);
+      })
+      .catch((error: unknown) => {
+        if (active) setMessage(messageOf(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [form.background]);
 
   useEffect(() => {
     let active = true;
@@ -365,28 +517,78 @@ function App() {
             <div>
               <strong>Mölkky Tulos</strong>
               <small>
-                全国モルックカレンダー モルック大会画像ジェネレーター
+                全国モルックカレンダー モルック画像ジェネレーター
               </small>
             </div>
           </div>
-          <span className="tag is-light">BETA</span>
+          <div className="header-actions">
+            <span className="tag is-light">BETA</span>
+            <button
+              ref={menuButtonRef}
+              className="menu-toggle"
+              type="button"
+              aria-label="リンク集を開く"
+              aria-expanded={linkMenuOpen}
+              aria-controls="link-drawer"
+              onClick={() => setLinkMenuOpen(true)}
+            >
+              <LaIcon icon={lasBars} />
+            </button>
+          </div>
         </div>
       </header>
+      <button
+        className={`link-drawer-backdrop${linkMenuOpen ? " is-open" : ""}`}
+        type="button"
+        aria-label="リンク集を閉じる"
+        aria-hidden={!linkMenuOpen}
+        inert={!linkMenuOpen}
+        tabIndex={linkMenuOpen ? 0 : -1}
+        onClick={closeLinkMenu}
+      />
+      <aside
+        ref={linkDrawerRef}
+        id="link-drawer"
+        className={`link-drawer${linkMenuOpen ? " is-open" : ""}`}
+        role="dialog"
+        aria-modal={linkMenuOpen}
+        aria-hidden={!linkMenuOpen}
+        inert={!linkMenuOpen}
+        aria-labelledby="link-drawer-title"
+      >
+        <div className="link-drawer-heading">
+          <h2 id="link-drawer-title">Links</h2>
+          <button
+            ref={menuCloseButtonRef}
+            className="menu-close"
+            type="button"
+            aria-label="リンク集を閉じる"
+            onClick={closeLinkMenu}
+          >
+            <LaIcon icon={lasTimes} />
+          </button>
+        </div>
+        <RelatedLinks
+          className="footer-link-groups drawer-link-groups"
+          idPrefix="drawer"
+          onLinkClick={closeLinkMenu}
+        />
+      </aside>
       <main className="workspace">
         <div className="intro">
           <div>
-            <h1 className="title is-3">モルックの結果を1枚の画像に</h1>
-            <p>大会や勝負の記録を残そう。シェアできる画像を作成します。</p>
+            <h1 className="title is-3">モルックの結果を画像にしよう！</h1>
+            <p>大会や勝負の記録を1枚に // シェアできる画像を作成する無料ツール</p>
           </div>
           <span className="intro-note">
             入力内容はこのブラウザーに保存されます
           </span>
         </div>
         <div className="workspace-grid">
-          <section className="preview-column" aria-label="画像プレビュー">
+          <section className="preview-column" aria-label="プレビュー">
             <div className="preview-heading">
               <h2 className="title is-5">
-                <LaIcon icon={lasImage} /> 画像プレビュー
+                <LaIcon icon={lasImage} /> Preview
               </h2>
               <button
                 className="button is-light is-small preview-popup-button"
@@ -458,7 +660,7 @@ function App() {
                 <span className="step-number">
                   <LaIcon icon={lasCamera} />
                 </span>
-                <h2 className="title is-5">メイン写真</h2>
+                <h2 className="title is-5">Picture</h2>
                 <button
                   className="button is-ghost is-small adjustment-reset"
                   type="button"
@@ -466,7 +668,7 @@ function App() {
                   onClick={resetPhotoAdjustments}
                 >
                   <LaIcon icon={lasUndo} />
-                  調整をリセット
+                  位置調整リセット
                 </button>
               </div>
               <input
@@ -562,7 +764,7 @@ function App() {
                 <span className="step-number">
                   <LaIcon icon={lasImage} />
                 </span>
-                <h2 className="title is-5">テンプレート</h2>
+                <h2 className="title is-5">Theme</h2>
               </div>
               <Field label="">
                 <span className="select is-fullwidth">
@@ -594,7 +796,7 @@ function App() {
                 <span className="step-number">
                   <LaIcon icon={lasCalendar} />
                 </span>
-                <h2 className="title is-5">大会情報</h2>
+                <h2 className="title is-5">大会 Info</h2>
                 <button
                   className="button is-ghost is-small adjustment-reset"
                   type="button"
@@ -634,21 +836,21 @@ function App() {
                     placeholder="大会名を入力"
                   />
                 </Field>
-                <Field label="シリーズ名・ハッシュタグ">
+                <Field label="ハッシュタグ・サブタイトル">
                   <input
                     className="input"
                     value={form.series}
                     onChange={(e) => updateField("series", e.target.value)}
-                    placeholder="#シリーズ名"
+                    placeholder=""
                   />
                 </Field>
-                <Field label="主催者">
+                <Field label="主催者・団体">
                   <textarea
                     className="textarea"
                     rows={2}
                     value={form.organizer}
                     onChange={(e) => updateField("organizer", e.target.value)}
-                    placeholder="主催者名"
+                    placeholder="主催者・団体名"
                   />
                 </Field>
                 <Field label="開催日">
@@ -659,7 +861,7 @@ function App() {
                     onChange={(e) => updateField("date", e.target.value)}
                   />
                 </Field>
-                <Field label="開催地">
+                <Field label="場所">
                   <textarea
                     className="textarea"
                     rows={2}
@@ -668,7 +870,7 @@ function App() {
                     placeholder="都道府県や会場名を入力"
                   />
                 </Field>
-                <Field label="競技種別">
+                <Field label="種類">
                   <span className="select is-fullwidth">
                     <select
                       value={form.eventType}
@@ -702,7 +904,7 @@ function App() {
                 <span className="step-number">
                   <LaIcon icon={lasTrophy} />
                 </span>
-                <h2 className="title is-5">大会結果</h2>
+                <h2 className="title is-5">大会 Result</h2>
               </div>
               <p className="card-description">
                 同順位の選手・チームは、名前を改行するか、順位を追加して入力できます。
@@ -782,7 +984,7 @@ function App() {
                       />{" "}
                       強調表示する
                     </label>
-                    <Field label="選手名・チーム名">
+                    <Field label="選手・チーム名">
                       <textarea
                         className="textarea"
                         rows={2}
@@ -794,7 +996,7 @@ function App() {
                       />
                     </Field>
                     <div className="rank-detail-grid">
-                      <Field label="獲得ポイント">
+                      <Field label="獲得ポイント（OP大会ヒストリー）">
                         <input
                           className="input"
                           value={rank.points}
@@ -883,7 +1085,7 @@ function App() {
                 <span className="step-number">
                   <LaIcon icon={lasComment} />
                 </span>
-                <h2 className="title is-5">コメント</h2>
+                <h2 className="title is-5">Comment</h2>
               </div>
               <Field label="コメント">
                 <textarea
@@ -894,12 +1096,12 @@ function App() {
                   placeholder="大会の感想などを入力"
                 />
               </Field>
-              <Field label="画像作成者名">
+              <Field label="Comment By">
                 <input
                   className="input"
                   value={form.author}
                   onChange={(e) => updateField("author", e.target.value)}
-                  placeholder="作成者名を入力"
+                  placeholder="コメントした人"
                 />
               </Field>
             </section>
@@ -942,7 +1144,12 @@ function App() {
         />
       </dialog>
       <footer className="site-footer">
-        Mölkky Tulos · 全国モルックカレンダー
+        <div className="site-footer-inner">
+          <RelatedLinks className="footer-link-groups" idPrefix="footer" />
+          <p className="site-footer-brand">
+            Mölkky Tulos · 全国モルックカレンダー
+          </p>
+        </div>
       </footer>
     </div>
   );

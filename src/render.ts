@@ -2,15 +2,22 @@ import { ordinal, PHOTO_HEIGHT_DEFAULT, rankNumber } from "./model";
 import type { FormData, Rank } from "./model";
 import { photoCrop } from "./crop";
 
-import defaultPhotoUrl from "../asset/parts/main_default.png";
-import noImageUrl from "../asset/parts/noimage.svg";
+import defaultPhotoBlueUrl from "../asset/parts/main_default/main_defalut_blue.png";
+import defaultPhotoOrangeUrl from "../asset/parts/main_default/main_default_orange.png";
+import noImageBlueUrl from "../asset/parts/noimage/noimage_blue.svg";
+import noImageOrangeUrl from "../asset/parts/noimage/noimage_orange.svg";
 import stickUrl from "../asset/parts/throwmolkky.png";
-import upperLeftUrl from "../asset/parts/frame_upper_left.svg";
-import bottomRightUrl from "../asset/parts/frame_bottom_right.svg";
-import headerLeftUrl from "../asset/parts/header_left.svg";
-import headerRightUrl from "../asset/parts/header_right.svg";
-import tournamentInfoUrl from "../asset/parts/tournament_info.svg";
-import footerLeftUrl from "../asset/parts/footer_left.svg";
+import upperLeftBlueUrl from "../asset/parts/frame/frame_upper_left_blue.svg";
+import upperLeftOrangeUrl from "../asset/parts/frame/frame_upper_left_orange.svg";
+import bottomRightBlueUrl from "../asset/parts/frame/frame_bottom_right_blue.svg";
+import bottomRightOrangeUrl from "../asset/parts/frame/frame_bottom_right_orange.svg";
+import headerLeftBlueUrl from "../asset/parts/header_footer/header_left_blue.svg";
+import headerLeftOrangeUrl from "../asset/parts/header_footer/header_left_orange.svg";
+import headerRightUrl from "../asset/parts/header_footer/header_right_common.svg";
+import tournamentInfoBlueUrl from "../asset/parts/info/tournament_info_blue.svg";
+import tournamentInfoOrangeUrl from "../asset/parts/info/tournament_info_orange.svg";
+import footerLeftBlueUrl from "../asset/parts/header_footer/footer_left_blue.svg";
+import footerLeftOrangeUrl from "../asset/parts/header_footer/footer_left_orange.svg";
 import quoteStartUrl from "../asset/parts/quote_start.svg";
 import quoteEndUrl from "../asset/parts/quote_end.svg";
 
@@ -26,6 +33,7 @@ export type Assets = {
   footerLeft: HTMLImageElement;
   quoteStart: HTMLImageElement;
   quoteEnd: HTMLImageElement;
+  themeTextColor: "#aac5eb" | "#edc2a8";
 };
 
 export type Crop = { x: number; y: number; zoom: number };
@@ -41,6 +49,8 @@ const backgroundUrls: Record<string, string> = Object.fromEntries(
 );
 
 export const backgroundNames = Object.keys(backgroundUrls).sort();
+
+const blueBackgrounds = new Set(["dark.png", "aurora.png", "blueblack.png"]);
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -64,7 +74,8 @@ export async function loadBackground(name: string): Promise<HTMLImageElement> {
   }
 }
 
-export async function loadAssets(): Promise<Assets> {
+export async function loadAssets(backgroundName: string): Promise<Assets> {
+  const isBlue = blueBackgrounds.has(backgroundName);
   const [
     defaultPhoto,
     noImage,
@@ -78,15 +89,15 @@ export async function loadAssets(): Promise<Assets> {
     quoteStart,
     quoteEnd,
   ] = await Promise.all([
-    loadImage(defaultPhotoUrl),
-    loadImage(noImageUrl),
+    loadImage(isBlue ? defaultPhotoBlueUrl : defaultPhotoOrangeUrl),
+    loadImage(isBlue ? noImageBlueUrl : noImageOrangeUrl),
     loadImage(stickUrl),
-    loadImage(upperLeftUrl),
-    loadImage(bottomRightUrl),
-    loadImage(headerLeftUrl),
+    loadImage(isBlue ? upperLeftBlueUrl : upperLeftOrangeUrl),
+    loadImage(isBlue ? bottomRightBlueUrl : bottomRightOrangeUrl),
+    loadImage(isBlue ? headerLeftBlueUrl : headerLeftOrangeUrl),
     loadImage(headerRightUrl),
-    loadImage(tournamentInfoUrl),
-    loadImage(footerLeftUrl),
+    loadImage(isBlue ? tournamentInfoBlueUrl : tournamentInfoOrangeUrl),
+    loadImage(isBlue ? footerLeftBlueUrl : footerLeftOrangeUrl),
     loadImage(quoteStartUrl),
     loadImage(quoteEndUrl),
   ]);
@@ -117,6 +128,7 @@ export async function loadAssets(): Promise<Assets> {
     footerLeft,
     quoteStart,
     quoteEnd,
+    themeTextColor: isBlue ? "#aac5eb" : "#edc2a8",
   };
 }
 
@@ -544,7 +556,11 @@ function drawRanks(
   ctx.restore();
 }
 
-function drawPointsNotice(ctx: CanvasRenderingContext2D, ranks: Rank[]) {
+function drawPointsNotice(
+  ctx: CanvasRenderingContext2D,
+  ranks: Rank[],
+  themeTextColor: Assets["themeTextColor"],
+) {
   const hasDisplayedPoints = ranks.some(
     (rank) =>
       rankNumber(rank) !== null &&
@@ -558,7 +574,7 @@ function drawPointsNotice(ctx: CanvasRenderingContext2D, ranks: Rank[]) {
     "表示ポイントは、「全国モルックカレンダーオープン大会ヒストリー」が独自に集計しているものであり開催された大会とは無関係のデータです。";
   const noticeWidth = 530;
   ctx.save();
-  ctx.fillStyle = "#b8b0a5";
+  ctx.fillStyle = themeTextColor;
   ctx.textAlign = "right";
   setFont(ctx, 15, "Noto Sans JP", 400);
   linesFor(ctx, notice, noticeWidth, true).forEach((line, index) =>
@@ -616,7 +632,7 @@ export function renderImage(
       180,
       180,
     );
-    ctx.fillStyle = "#edc2a8";
+    ctx.fillStyle = assets.themeTextColor;
     ctx.textAlign = "center";
     setFont(ctx, 30, "Noto Sans JP", 400);
     ctx.fillText("NO IMAGE", 540, 430 + photoOffset);
@@ -625,5 +641,5 @@ export function renderImage(
   drawInfo(ctx, assets, form, rankY, 1300 - rankY);
   drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
   ctx.drawImage(assets.footerLeft, 0, 1154, 345, 345);
-  drawPointsNotice(ctx, form.ranks);
+  drawPointsNotice(ctx, form.ranks, assets.themeTextColor);
 }

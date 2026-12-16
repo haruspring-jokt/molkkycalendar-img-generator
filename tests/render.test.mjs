@@ -12,6 +12,7 @@ let server;
 let renderImage;
 let backgroundNames;
 let loadBackground;
+let loadAssets;
 
 before(async () => {
   server = await createServer({
@@ -20,7 +21,7 @@ before(async () => {
     server: { middlewareMode: true },
     appType: "custom",
   });
-  ({ renderImage, backgroundNames, loadBackground } =
+  ({ renderImage, backgroundNames, loadBackground, loadAssets } =
     await server.ssrLoadModule("/src/render.ts"));
 });
 
@@ -28,7 +29,13 @@ after(async () => {
   await server?.close();
 });
 
-function render(form, background, drawnImages = [], imageCalls = []) {
+function render(
+  form,
+  background,
+  drawnImages = [],
+  imageCalls = [],
+  themeTextColor = "#edc2a8",
+) {
   const calls = [];
   let transform = { x: 0, y: 0, sx: 1, sy: 1 };
   const stack = [];
@@ -81,8 +88,9 @@ function render(form, background, drawnImages = [], imageCalls = []) {
   };
   const canvas = { width: 1080, height: 1350, getContext: () => ctx };
   const photo = { name: "photo", naturalWidth: 1600, naturalHeight: 900 };
-  const assets = Object.fromEntries(
-    [
+  const assets = {
+    ...Object.fromEntries(
+      [
       "defaultPhoto",
       "noImage",
       "stick",
@@ -94,8 +102,10 @@ function render(form, background, drawnImages = [], imageCalls = []) {
       "footerLeft",
       "quoteStart",
       "quoteEnd",
-    ].map((name) => [name, name === "defaultPhoto" ? photo : { name }]),
-  );
+      ].map((name) => [name, name === "defaultPhoto" ? photo : { name }]),
+    ),
+    themeTextColor,
+  };
   renderImage(canvas, assets, background ?? { name: "background" }, form, null, {
     x: 50,
     y: 50,
@@ -107,11 +117,89 @@ function render(form, background, drawnImages = [], imageCalls = []) {
 test("PNG backgrounds are selectable and the chosen image is drawn", async () => {
   assert.ok(backgroundNames.includes("filmgrain.png"));
   assert.ok(backgroundNames.includes("sunset.png"));
+  assert.ok(backgroundNames.includes("aurora.png"));
+  assert.ok(backgroundNames.includes("blueblack.png"));
+  assert.ok(backgroundNames.includes("dark.png"));
   await assert.rejects(loadBackground("missing.png"), /見つかりません/);
   const selected = { name: "selected background" };
   const drawnImages = [];
   render(initialForm(), selected, drawnImages);
   assert.equal(drawnImages[0], selected);
+});
+
+test("theme-specific parts follow the selected background while common parts stay shared", async () => {
+  const originalImage = globalThis.Image;
+  globalThis.Image = class {
+    set src(value) {
+      this.source = value;
+      this.onload();
+    }
+  };
+  try {
+    const blueBackgrounds = ["dark.png", "aurora.png", "blueblack.png"];
+    const blueAssets = await Promise.all(blueBackgrounds.map(loadAssets));
+    const orangeAssets = await Promise.all(
+      backgroundNames
+        .filter((name) => !blueBackgrounds.includes(name))
+        .map(loadAssets),
+    );
+    for (const assets of blueAssets) {
+      assert.equal(assets.themeTextColor, "#aac5eb");
+      assert.match(assets.defaultPhoto.source, /main_defalut_blue\.png$/);
+      assert.match(assets.noImage.source, /noimage_blue\.svg$/);
+      assert.ok(decodeURIComponent(assets.upperLeft.source).includes("#1542e2"));
+      assert.ok(
+        decodeURIComponent(assets.bottomRight.source).includes("#00b6ef"),
+      );
+      assert.match(assets.headerLeft.source, /header_left_blue\.svg$/);
+      assert.match(assets.tournamentInfo.source, /tournament_info_blue\.svg$/);
+      assert.match(assets.footerLeft.source, /footer_left_blue\.svg$/);
+    }
+    for (const assets of orangeAssets) {
+      assert.equal(assets.themeTextColor, "#edc2a8");
+      assert.match(assets.defaultPhoto.source, /main_default_orange\.png$/);
+      assert.match(assets.noImage.source, /noimage_orange\.svg$/);
+      assert.match(
+        decodeURIComponent(assets.upperLeft.source),
+        /#e26215/,
+      );
+      assert.match(
+        decodeURIComponent(assets.bottomRight.source),
+        /#ef0053/,
+      );
+      assert.match(assets.headerLeft.source, /header_left_orange\.svg$/);
+      assert.match(
+        assets.tournamentInfo.source,
+        /tournament_info_orange\.svg$/,
+      );
+      assert.match(assets.footerLeft.source, /footer_left_orange\.svg$/);
+    }
+    assert.equal(
+      blueAssets[0].headerRight.source,
+      orangeAssets[0].headerRight.source,
+    );
+    assert.equal(blueAssets[0].stick.source, orangeAssets[0].stick.source);
+  } finally {
+    if (originalImage === undefined) delete globalThis.Image;
+    else globalThis.Image = originalImage;
+  }
+});
+
+test("NO IMAGE and the points notice use the selected theme color", () => {
+  const form = initialForm();
+  form.ranks[0] = { ...form.ranks[0], names: "選手", points: "42" };
+  for (const color of ["#aac5eb", "#edc2a8"]) {
+    const calls = render(form, undefined, [], [], color);
+    assert.equal(
+      calls.find((call) => call.text === "NO IMAGE").color,
+      color,
+    );
+    const noticeCalls = calls.filter((call) =>
+      call.text.includes("表示ポイントは、"),
+    );
+    assert.ok(noticeCalls.length > 0);
+    assert.ok(noticeCalls.every((call) => call.color === color));
+  }
 });
 
 test("header SVGs are drawn below the photo and the tournament label leaves a gap at the photo edge", () => {
