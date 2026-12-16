@@ -14,6 +14,7 @@ export type Rank = {
 
 export type FormData = {
   infoWidth: number;
+  photoHeight: number;
   background: string;
   title: string;
   series: string;
@@ -30,6 +31,9 @@ export type FormData = {
 export const INFO_WIDTH_MIN = 280;
 export const INFO_WIDTH_MAX = 520;
 export const INFO_WIDTH_DEFAULT = 400;
+export const PHOTO_HEIGHT_MIN = 500;
+export const PHOTO_HEIGHT_MAX = 650;
+export const PHOTO_HEIGHT_DEFAULT = 607.5;
 export const DEFAULT_BACKGROUND = "filmgrain.png";
 
 export function newRank(rank: number): Rank {
@@ -53,6 +57,7 @@ export function newRank(rank: number): Rank {
 export function initialForm(): FormData {
   return {
     infoWidth: INFO_WIDTH_DEFAULT,
+    photoHeight: PHOTO_HEIGHT_DEFAULT,
     background: DEFAULT_BACKGROUND,
     title: "モルック大会",
     series: "",
@@ -76,9 +81,13 @@ type SavedRank = Omit<Rank, "customRank" | "highlighted"> & {
   highlighted?: boolean;
 };
 
-type SavedForm = Omit<FormData, "ranks" | "infoWidth" | "background"> & {
+type SavedForm = Omit<
+  FormData,
+  "ranks" | "infoWidth" | "photoHeight" | "background"
+> & {
   ranks: SavedRank[];
   infoWidth?: number;
+  photoHeight?: number;
   background?: string;
 };
 
@@ -102,6 +111,11 @@ function isSavedForm(value: unknown): value is SavedForm {
         Number.isInteger(value.infoWidth) &&
         value.infoWidth >= INFO_WIDTH_MIN &&
         value.infoWidth <= INFO_WIDTH_MAX)) &&
+    (value.photoHeight === undefined ||
+      (typeof value.photoHeight === "number" &&
+        Number.isFinite(value.photoHeight) &&
+        value.photoHeight >= PHOTO_HEIGHT_MIN &&
+        value.photoHeight <= PHOTO_HEIGHT_MAX)) &&
     (value.background === undefined ||
       (typeof value.background === "string" && value.background.length > 0)) &&
     Array.isArray(value.ranks) &&
@@ -132,6 +146,7 @@ export function parseFormData(value: unknown): FormData | null {
   return {
     ...value,
     infoWidth: value.infoWidth ?? INFO_WIDTH_DEFAULT,
+    photoHeight: value.photoHeight ?? PHOTO_HEIGHT_DEFAULT,
     background: value.background ?? DEFAULT_BACKGROUND,
     ranks: value.ranks.map((rank) => ({
       ...rank,

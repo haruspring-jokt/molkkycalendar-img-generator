@@ -1,4 +1,4 @@
-import { ordinal, rankNumber } from "./model";
+import { ordinal, PHOTO_HEIGHT_DEFAULT, rankNumber } from "./model";
 import type { FormData, Rank } from "./model";
 import { photoCrop } from "./crop";
 
@@ -7,6 +7,10 @@ import noImageUrl from "../asset/parts/noimage.svg";
 import stickUrl from "../asset/parts/throwmolkky.png";
 import upperLeftUrl from "../asset/parts/frame_upper_left.svg";
 import bottomRightUrl from "../asset/parts/frame_bottom_right.svg";
+import headerLeftUrl from "../asset/parts/header_left.svg";
+import headerRightUrl from "../asset/parts/header_right.svg";
+import tournamentInfoUrl from "../asset/parts/tournament_info.svg";
+import footerLeftUrl from "../asset/parts/footer_left.svg";
 
 export type Assets = {
   defaultPhoto: HTMLImageElement;
@@ -14,6 +18,10 @@ export type Assets = {
   stick: HTMLImageElement;
   upperLeft: HTMLImageElement;
   bottomRight: HTMLImageElement;
+  headerLeft: HTMLImageElement;
+  headerRight: HTMLImageElement;
+  tournamentInfo: HTMLImageElement;
+  footerLeft: HTMLImageElement;
 };
 
 export type Crop = { x: number; y: number; zoom: number };
@@ -53,23 +61,63 @@ export async function loadBackground(name: string): Promise<HTMLImageElement> {
 }
 
 export async function loadAssets(): Promise<Assets> {
-  const [defaultPhoto, noImage, stick, upperLeft, bottomRight] =
-    await Promise.all([
-      loadImage(defaultPhotoUrl),
-      loadImage(noImageUrl),
-      loadImage(stickUrl),
-      loadImage(upperLeftUrl),
-      loadImage(bottomRightUrl),
-    ]);
-  if (!defaultPhoto || !noImage || !stick || !upperLeft || !bottomRight) {
+  const [
+    defaultPhoto,
+    noImage,
+    stick,
+    upperLeft,
+    bottomRight,
+    headerLeft,
+    headerRight,
+    tournamentInfo,
+    footerLeft,
+  ] = await Promise.all([
+    loadImage(defaultPhotoUrl),
+    loadImage(noImageUrl),
+    loadImage(stickUrl),
+    loadImage(upperLeftUrl),
+    loadImage(bottomRightUrl),
+    loadImage(headerLeftUrl),
+    loadImage(headerRightUrl),
+    loadImage(tournamentInfoUrl),
+    loadImage(footerLeftUrl),
+  ]);
+  if (
+    !defaultPhoto ||
+    !noImage ||
+    !stick ||
+    !upperLeft ||
+    !bottomRight ||
+    !headerLeft ||
+    !headerRight ||
+    !tournamentInfo ||
+    !footerLeft
+  ) {
     throw new Error("画像素材を読み込めませんでした。");
   }
-  return { defaultPhoto, noImage, stick, upperLeft, bottomRight };
+  return {
+    defaultPhoto,
+    noImage,
+    stick,
+    upperLeft,
+    bottomRight,
+    headerLeft,
+    headerRight,
+    tournamentInfo,
+    footerLeft,
+  };
 }
 
 const NO_LINE_START =
   "、。，．・：；？！‼⁇⁈⁉)]}〉》」』】〕〗〙〛）］｝’”ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〻…‥,.;:!?%％";
 const NO_LINE_END = "（［｛〈《「『【〔〖〘〚‘“([{";
+const WORD_CHARACTER = /[\p{Script=Latin}\p{Number}\p{Mark}_]/u;
+const WORD_JOINERS = new Set(["'", "’", "-", "‐", "‑", "."]);
+const WORD_PREFIXES = new Set(["@", "#"]);
+
+function isWordCharacter(char: string | undefined): char is string {
+  return char !== undefined && WORD_CHARACTER.test(char);
+}
 
 function linesFor(
   ctx: CanvasRenderingContext2D,
@@ -80,7 +128,47 @@ function linesFor(
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
     const units: string[] = [];
-    for (const char of paragraph) {
+    const characters = Array.from(paragraph);
+    for (let index = 0; index < characters.length; ) {
+      const char = characters[index] ?? "";
+      const next = characters[index + 1];
+      if (
+        isWordCharacter(char) ||
+        (WORD_PREFIXES.has(char) && isWordCharacter(next))
+      ) {
+        let word = "";
+        if (WORD_PREFIXES.has(char)) {
+          word += char;
+          index++;
+        }
+        while (true) {
+          const current = characters[index];
+          if (!isWordCharacter(current)) break;
+          word += current;
+          index++;
+        }
+        while (true) {
+          const joiner = characters[index];
+          const joinedCharacter = characters[index + 1];
+          if (
+            joiner === undefined ||
+            !WORD_JOINERS.has(joiner) ||
+            !isWordCharacter(joinedCharacter)
+          ) {
+            break;
+          }
+          word += joiner + joinedCharacter;
+          index += 2;
+          while (true) {
+            const current = characters[index];
+            if (!isWordCharacter(current)) break;
+            word += current;
+            index++;
+          }
+        }
+        units.push(word);
+        continue;
+      }
       const previous = units.at(-1);
       const previousEnd = previous?.trimEnd().at(-1);
       if (
@@ -94,6 +182,7 @@ function linesFor(
       } else {
         units.push(char);
       }
+      index++;
     }
     let line = "";
     for (const unit of units) {
@@ -123,10 +212,10 @@ function drawPhoto(
   ctx: CanvasRenderingContext2D,
   image: HTMLImageElement,
   crop: Crop,
+  height: number,
 ) {
   const width = 1080;
-  const height = 607.5;
-  const source = photoCrop(image.naturalWidth, image.naturalHeight, crop);
+  const source = photoCrop(image.naturalWidth, image.naturalHeight, crop, height);
   ctx.drawImage(
     image,
     source.x,
@@ -149,7 +238,12 @@ type TextLine = {
   gap: number;
 };
 
-function drawInfo(ctx: CanvasRenderingContext2D, form: FormData) {
+function drawInfo(
+  ctx: CanvasRenderingContext2D,
+  form: FormData,
+  startY: number,
+  maxHeight: number,
+) {
   const rows: TextLine[] = [];
   const add = (
     text: string,
@@ -173,12 +267,16 @@ function drawInfo(ctx: CanvasRenderingContext2D, form: FormData) {
     [form.date.replaceAll("-", "."), form.location].filter(Boolean).join(" "),
     23,
   );
-  add(
-    [form.eventType, form.participants ? `${form.participants}名参加` : ""]
-      .filter(Boolean)
-      .join("・"),
-    23,
-  );
+  const participantUnit =
+    form.eventType === "個人戦"
+      ? "名"
+      : ["チーム戦", "団体戦"].includes(form.eventType)
+        ? "チーム"
+        : "";
+  const participantLabel = form.participants
+    ? `${form.participants}${participantUnit}参加`
+    : "";
+  add([form.eventType, participantLabel].filter(Boolean).join("・"), 23);
   if (form.comment.trim()) {
     const lastInfoRow = rows.at(-1);
     if (lastInfoRow) lastInfoRow.gap += 24;
@@ -189,9 +287,9 @@ function drawInfo(ctx: CanvasRenderingContext2D, form: FormData) {
     (sum, row) => sum + row.size * 1.3 + row.gap,
     0,
   );
-  const scale = Math.min(1, 550 / Math.max(totalHeight, 1));
+  const scale = Math.min(1, maxHeight / Math.max(totalHeight, 1));
   ctx.save();
-  ctx.translate(27, 755);
+  ctx.translate(27, startY);
   ctx.scale(scale, scale);
   let y = 0;
   for (const row of rows) {
@@ -207,6 +305,7 @@ type DisplayRank = Rank & { place: number };
 type RankLayout = {
   rank: DisplayRank;
   size: number;
+  nameSize: number;
   names: string[];
   nameWidth: number;
   namesHeight: number;
@@ -224,6 +323,14 @@ function rankLayout(
   const size =
     rank.place === 1 ? 70 : rank.place === 2 ? 52 : rank.place <= 4 ? 32 : 26;
   const names = rank.names.split("\n").filter((name) => name.trim());
+  const nameWidth = width - 122;
+  setFont(ctx, size, "Noto Sans JP", 700);
+  const widestName = Math.max(
+    0,
+    ...names.map((name) => ctx.measureText(name).width),
+  );
+  const nameSize =
+    widestName > nameWidth ? (size * nameWidth) / widestName : size;
   setFont(ctx, 19, "Noto Sans JP", 500);
   const detail = [
     rank.showPoints && rank.points.trim() ? `${rank.points} Pts.` : "",
@@ -234,13 +341,15 @@ function rankLayout(
     .join(" / ");
   const extra = detail ? linesFor(ctx, detail, width - 122) : [];
   const namesHeight =
-    size * 1.2 * names.length + NAME_GAP * Math.max(0, names.length - 1);
-  const height = Math.max(namesHeight + extra.length * 24, size * 1.2) + 12;
+    nameSize * 1.2 * names.length + NAME_GAP * Math.max(0, names.length - 1);
+  const height =
+    Math.max(namesHeight + extra.length * 24, nameSize * 1.2) + 12;
   return {
     rank,
     size,
+    nameSize,
     names,
-    nameWidth: width - 122,
+    nameWidth,
     namesHeight,
     extra,
     height,
@@ -271,7 +380,7 @@ function drawRank(
   y: number,
   showPlace: boolean,
 ) {
-  const { rank, size, names, nameWidth, namesHeight, extra } = item;
+  const { rank, size, nameSize, names, nameWidth, namesHeight, extra } = item;
   ctx.fillStyle = rank.highlighted ? "#cffe00" : "#fffaf3";
   ctx.textBaseline = "alphabetic";
   if (showPlace) {
@@ -283,19 +392,22 @@ function drawRank(
       true,
     );
     ctx.textAlign = "right";
-    drawCenteredText(ctx, ordinal(rank.place), x + 100, y + size * 0.6, 100);
+    drawCenteredText(
+      ctx,
+      ordinal(rank.place),
+      x + 100,
+      y + nameSize * 0.6,
+      100,
+    );
   }
   ctx.textAlign = "left";
   names.forEach((name, index) => {
-    setFont(ctx, size, "Noto Sans JP", 700);
-    const width = ctx.measureText(name).width;
-    if (width > nameWidth)
-      setFont(ctx, (size * nameWidth) / width, "Noto Sans JP", 700);
+    setFont(ctx, nameSize, "Noto Sans JP", 700);
     drawCenteredText(
       ctx,
       name,
       x + 122,
-      y + (index + 0.5) * size * 1.2 + index * NAME_GAP,
+      y + (index + 0.5) * nameSize * 1.2 + index * NAME_GAP,
       nameWidth,
     );
   });
@@ -310,6 +422,8 @@ function drawRanks(
   ctx: CanvasRenderingContext2D,
   ranks: Rank[],
   infoWidth: number,
+  startY: number,
+  maxHeight: number,
 ) {
   const rankX = 27 + infoWidth + 28;
   const rankWidth = 1035 - rankX;
@@ -342,9 +456,9 @@ function drawRanks(
   const sum = (items: RankLayout[]) =>
     items.reduce((height, item) => height + item.height, 0);
   const totalHeight = sum(high) + Math.max(sum(left), sum(right));
-  const scale = Math.min(1, 610 / Math.max(totalHeight, 1));
+  const scale = Math.min(1, maxHeight / Math.max(totalHeight, 1));
   ctx.save();
-  ctx.translate(rankX, 690);
+  ctx.translate(rankX, startY);
   ctx.scale(scale, scale);
   const drawnPlaces = new Set<number>();
   const drawItem = (item: RankLayout, x: number, y: number) => {
@@ -368,6 +482,29 @@ function drawRanks(
   ctx.restore();
 }
 
+function drawPointsNotice(ctx: CanvasRenderingContext2D, ranks: Rank[]) {
+  const hasDisplayedPoints = ranks.some(
+    (rank) =>
+      rankNumber(rank) !== null &&
+      rank.names.trim() &&
+      rank.showPoints &&
+      rank.points.trim(),
+  );
+  if (!hasDisplayedPoints) return;
+
+  const notice =
+    "表示ポイントは、「全国モルックカレンダーオープン大会ヒストリー」が独自に集計しているものであり開催された大会とは無関係のデータです。";
+  const noticeWidth = 530;
+  ctx.save();
+  ctx.fillStyle = "#b8b0a5";
+  ctx.textAlign = "right";
+  setFont(ctx, 15, "Noto Sans JP", 400);
+  linesFor(ctx, notice, noticeWidth, true).forEach((line, index) =>
+    ctx.fillText(line, 1070, 1310 + index * 19, noticeWidth),
+  );
+  ctx.restore();
+}
+
 export function renderImage(
   canvas: HTMLCanvasElement,
   assets: Assets,
@@ -378,26 +515,41 @@ export function renderImage(
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("画像の描画を開始できませんでした。");
+  const photoOffset = form.photoHeight - PHOTO_HEIGHT_DEFAULT;
+  const infoY = 755 + photoOffset;
+  const rankY = 670 + photoOffset;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
   ctx.drawImage(background, 0, 0, 1080, 1350);
+  ctx.drawImage(assets.headerLeft, 0, 46, 100, 16, 0, -10, 422, 81);
+  ctx.drawImage(assets.headerRight, 0, 46, 100, 12, 650, -5, 430, 95);
   drawPhoto(
     ctx,
     photo ?? assets.defaultPhoto,
     photo ? crop : { x: 50, y: 50, zoom: 1 },
+    form.photoHeight,
   );
+  ctx.drawImage(assets.tournamentInfo, 0, 518 + photoOffset, 398, 398);
   ctx.drawImage(assets.upperLeft, 26, 70, 53, 53);
-  ctx.drawImage(assets.bottomRight, 1002, 581, 53, 53);
+  ctx.drawImage(assets.bottomRight, 1002, form.photoHeight - 26.5, 53, 53);
   ctx.drawImage(assets.stick, 895, 58, 160, 160);
   if (!photo) {
-    ctx.drawImage(assets.noImage, 450, 242, 180, 180);
+    ctx.drawImage(
+      assets.noImage,
+      450,
+      242 + photoOffset,
+      180,
+      180,
+    );
     ctx.fillStyle = "#edc2a8";
     ctx.textAlign = "center";
     setFont(ctx, 30, "Noto Sans JP", 400);
-    ctx.fillText("NO IMAGE", 540, 430);
+    ctx.fillText("NO IMAGE", 540, 430 + photoOffset);
     ctx.textAlign = "left";
   }
-  drawInfo(ctx, form);
-  drawRanks(ctx, form.ranks, form.infoWidth);
+  drawInfo(ctx, form, infoY, 550 - photoOffset);
+  drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
+  ctx.drawImage(assets.footerLeft, 0, 1154, 345, 345);
+  drawPointsNotice(ctx, form.ranks);
 }

@@ -1,7 +1,12 @@
-import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
-import { INFO_WIDTH_MAX, INFO_WIDTH_MIN, initialForm, newRank } from '../src/model.ts';
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+import {
+  INFO_WIDTH_MAX,
+  INFO_WIDTH_MIN,
+  initialForm,
+  newRank,
+} from "../src/model.ts";
 
 let server;
 let renderImage;
@@ -9,161 +14,394 @@ let backgroundNames;
 let loadBackground;
 
 before(async () => {
-  server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true }, appType: 'custom' });
-  ({ renderImage, backgroundNames, loadBackground } = await server.ssrLoadModule('/src/render.ts'));
+  server = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+  ({ renderImage, backgroundNames, loadBackground } =
+    await server.ssrLoadModule("/src/render.ts"));
 });
 
 after(async () => {
   await server?.close();
 });
 
-function render(form, background, drawnImages = []) {
+function render(form, background, drawnImages = [], imageCalls = []) {
   const calls = [];
   let transform = { x: 0, y: 0, sx: 1, sy: 1 };
   const stack = [];
   const ctx = {
-    font: '',
-    fillStyle: '',
-    textAlign: 'left',
-    textBaseline: 'top',
+    font: "",
+    fillStyle: "",
+    textAlign: "left",
+    textBaseline: "top",
     measureText(text) {
       const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 0);
-      return { width: Array.from(text).length * size * 0.6, actualBoundingBoxAscent: size * 0.7, actualBoundingBoxDescent: size * 0.15 };
+      return {
+        width: Array.from(text).length * size * 0.6,
+        actualBoundingBoxAscent: size * 0.7,
+        actualBoundingBoxDescent: size * 0.15,
+      };
     },
     fillText(text, x, y, maxWidth) {
-      calls.push({ text, x, y, maxWidth, absoluteX: transform.x + x * transform.sx, font: this.font, color: this.fillStyle, baseline: this.textBaseline });
+      calls.push({
+        text,
+        x,
+        y,
+        maxWidth,
+        absoluteX: transform.x + x * transform.sx,
+        absoluteY: transform.y + y * transform.sy,
+        font: this.font,
+        color: this.fillStyle,
+        baseline: this.textBaseline,
+      });
     },
-    clearRect() { }, drawImage(image) { drawnImages.push(image); },
-    save() { stack.push({ ...transform }); },
-    restore() { transform = stack.pop(); },
-    translate(x, y) { transform.x += x * transform.sx; transform.y += y * transform.sy; },
-    scale(x, y) { transform.sx *= x; transform.sy *= y; },
+    clearRect() { },
+    drawImage(image, ...args) {
+      drawnImages.push(image);
+      imageCalls.push({ image, args });
+    },
+    save() {
+      stack.push({ ...transform });
+    },
+    restore() {
+      transform = stack.pop();
+    },
+    translate(x, y) {
+      transform.x += x * transform.sx;
+      transform.y += y * transform.sy;
+    },
+    scale(x, y) {
+      transform.sx *= x;
+      transform.sy *= y;
+    },
   };
   const canvas = { width: 1080, height: 1350, getContext: () => ctx };
-  const image = { naturalWidth: 1600, naturalHeight: 900 };
-  const assets = { defaultPhoto: image, noImage: image, stick: image, upperLeft: image, bottomRight: image };
-  renderImage(canvas, assets, background ?? image, form, null, { x: 50, y: 50, zoom: 1 });
+  const photo = { name: "photo", naturalWidth: 1600, naturalHeight: 900 };
+  const assets = Object.fromEntries(
+    [
+      "defaultPhoto",
+      "noImage",
+      "stick",
+      "upperLeft",
+      "bottomRight",
+      "headerLeft",
+      "headerRight",
+      "tournamentInfo",
+      "footerLeft",
+    ].map((name) => [name, name === "defaultPhoto" ? photo : { name }]),
+  );
+  renderImage(canvas, assets, background ?? { name: "background" }, form, null, {
+    x: 50,
+    y: 50,
+    zoom: 1,
+  });
   return calls;
 }
 
-test('PNG backgrounds are selectable and the chosen image is drawn', async () => {
-  assert.ok(backgroundNames.includes('filmgrain.png'));
-  assert.ok(backgroundNames.includes('sunset.png'));
-  await assert.rejects(loadBackground('missing.png'), /見つかりません/);
-  const selected = { name: 'selected background' };
+test("PNG backgrounds are selectable and the chosen image is drawn", async () => {
+  assert.ok(backgroundNames.includes("filmgrain.png"));
+  assert.ok(backgroundNames.includes("sunset.png"));
+  await assert.rejects(loadBackground("missing.png"), /見つかりません/);
+  const selected = { name: "selected background" };
   const drawnImages = [];
   render(initialForm(), selected, drawnImages);
   assert.equal(drawnImages[0], selected);
+});
+
+test("header SVGs are enlarged, cropped, and drawn below the photo", () => {
+  const form = initialForm();
+  const imageCalls = [];
+  render(form, undefined, [], imageCalls);
+  const drawFor = (name) =>
+    imageCalls.find((call) => call.image.name === name)?.args;
+  assert.deepEqual(drawFor("headerLeft"), [0, 46, 100, 16, 0, -10, 422, 81]);
+  assert.deepEqual(drawFor("headerRight"), [0, 46, 100, 12, 650, -5, 430, 95]);
+  assert.deepEqual(drawFor("tournamentInfo"), [0, 518, 398, 398]);
+  assert.deepEqual(drawFor("footerLeft"), [0, 1154, 345, 345]);
+  const photoIndex = imageCalls.findIndex(
+    (call) => call.image.name === "photo",
+  );
+  assert.ok(
+    imageCalls.findIndex((call) => call.image.name === "headerLeft") <
+    photoIndex,
+  );
+  assert.ok(
+    imageCalls.findIndex((call) => call.image.name === "headerRight") <
+    photoIndex,
+  );
+});
+
+test("photo height adjusts its crop and moves the lower sections together", () => {
+  const form = initialForm();
+  form.ranks[0] = { ...form.ranks[0], names: "優勝者" };
+  const defaultImageCalls = [];
+  const defaultCalls = render(form, undefined, [], defaultImageCalls);
+
+  form.photoHeight = 650;
+  const tallerImageCalls = [];
+  const tallerCalls = render(form, undefined, [], tallerImageCalls);
+  const imageDraw = (calls, name) =>
+    calls.find((call) => call.image.name === name)?.args;
+  const defaultPhotoDraw = imageDraw(defaultImageCalls, "photo");
+  const tallerPhotoDraw = imageDraw(tallerImageCalls, "photo");
+  assert.deepEqual(defaultPhotoDraw.slice(4), [0, 50, 1080, 607.5]);
+  assert.deepEqual(tallerPhotoDraw.slice(4), [0, 50, 1080, 650]);
+  assert.deepEqual(imageDraw(tallerImageCalls, "tournamentInfo"), [
+    0,
+    560.5,
+    398,
+    398,
+  ]);
+  assert.deepEqual(imageDraw(tallerImageCalls, "bottomRight"), [
+    1002,
+    623.5,
+    53,
+    53,
+  ]);
+  const defaultEvent = defaultCalls.find((call) => call.text === "個人戦");
+  const tallerEvent = tallerCalls.find((call) => call.text === "個人戦");
+  const defaultRank = defaultCalls.find((call) => call.text === "優勝者");
+  const tallerRank = tallerCalls.find((call) => call.text === "優勝者");
+  assert.equal(tallerEvent.absoluteY - defaultEvent.absoluteY, 42.5);
+  assert.equal(tallerRank.absoluteY - defaultRank.absoluteY, 42.5);
+});
+
+test("points notice appears only when a rank with displayed points is rendered", () => {
+  const form = initialForm();
+  form.ranks[0] = { ...form.ranks[0], names: "優勝者", points: "42" };
+  const visibleCalls = render(form);
+  const visibleNotice = visibleCalls.map((call) => call.text).join("");
+  assert.ok(visibleNotice.includes("表示ポイントは、"));
+  assert.ok(visibleNotice.includes("開催された大会とは無関係のデータです。"));
+  const noticeLines = visibleCalls.filter((call) => call.y >= 1310);
+  assert.ok(noticeLines.length >= 2);
+  assert.ok(
+    noticeLines.every((call) => call.x === 1070 && call.maxWidth === 530),
+  );
+  assert.ok(noticeLines.every((call) => fontSize(call) === 15));
+
+  for (const rank of [
+    { ...form.ranks[0], showPoints: false },
+    { ...form.ranks[0], names: "" },
+    { ...form.ranks[0], customRank: "invalid" },
+  ]) {
+    form.ranks = [rank];
+    const calls = render(form);
+    assert.ok(!calls.some((call) => call.text.includes("表示ポイントは、")));
+  }
 });
 
 function fontSize(call) {
   return Number(call.font.match(/([\d.]+)px/)[1]);
 }
 
-test('event text preserves line breaks, splits series on spaces, and separates the comment', () => {
+test("event text preserves line breaks, splits series on spaces, and separates the comment", () => {
   const form = initialForm();
   Object.assign(form, {
-    title: '大会名一行目\n大会名二行目',
-    series: '#first #second　#third',
-    organizer: '主催者一\n主催者二',
-    date: '2026-06-01',
-    location: '東京\n会場',
-    comment: '楽しかった',
+    title: "大会名一行目\n大会名二行目",
+    series: "#first #second　#third",
+    organizer: "主催者一\n主催者二",
+    date: "2026-06-01",
+    location: "東京\n会場",
+    comment: "楽しかった",
   });
   const calls = render(form);
   const texts = calls.map((call) => call.text);
-  for (const text of ['大会名一行目', '大会名二行目', '#first', '#second', '#third', 'by 主催者一', '主催者二', '2026.06.01 東京', '会場']) {
+  for (const text of [
+    "大会名一行目",
+    "大会名二行目",
+    "#first",
+    "#second",
+    "#third",
+    "by 主催者一",
+    "主催者二",
+    "2026.06.01 東京",
+    "会場",
+  ]) {
     assert.ok(texts.includes(text), text);
   }
-  const event = calls.find((call) => call.text === '個人戦');
-  const comment = calls.find((call) => call.text === '“ 楽しかった ”');
+  const event = calls.find((call) => call.text === "個人戦");
+  const comment = calls.find((call) => call.text === "“ 楽しかった ”");
   assert.ok(comment.y - event.y > fontSize(event) * 1.3 + 6);
 });
 
-test('comment wrapping keeps punctuation and brackets together while preserving text and explicit breaks', () => {
+test("participant count uses units according to the event type", () => {
   const form = initialForm();
-  form.infoWidth = INFO_WIDTH_MIN;
-  for (const comment of [
-    `${'あ'.repeat(14)}。続き`,
-    `${'あ'.repeat(13)}「楽しい！」次の文`,
-    `${'あ'.repeat(14)}、。！？）続き`,
-    `${'あ'.repeat(14)}\n別の行`,
+  form.participants = "32";
+
+  for (const [eventType, expected] of [
+    ["個人戦", "個人戦・32名参加"],
+    ["チーム戦", "チーム戦・32チーム参加"],
+    ["団体戦", "団体戦・32チーム参加"],
+    ["その他", "その他・32参加"],
+    ["", "32参加"],
   ]) {
-    form.comment = comment;
-    const lines = render(form).filter((call) => call.font.includes('Noto Serif JP'));
-    assert.ok(lines.length > 1);
-    assert.equal(lines.map((line) => line.text).join(''), `“ ${comment.replaceAll('\n', '')} ”`);
-    for (const line of lines.slice(1)) assert.doesNotMatch(line.text.trimStart(), /^[、。！？）」”]/u);
-    for (const line of lines.slice(0, -1)) assert.doesNotMatch(line.text.trimEnd(), /[「（“]$/u);
-    assert.ok(lines.every((line) => Array.from(line.text).length * fontSize(line) * 0.6 <= form.infoWidth));
+    form.eventType = eventType;
+    const calls = render(form);
+    assert.ok(calls.some((call) => call.text === expected), expected);
   }
 });
 
-test('unbreakable punctuation sequences remain within the comment width', () => {
+test("comment wrapping keeps punctuation and brackets together while preserving text and explicit breaks", () => {
   const form = initialForm();
   form.infoWidth = INFO_WIDTH_MIN;
-  form.comment = `あ${'。'.repeat(40)}`;
-  const lines = render(form).filter((call) => call.font.includes('Noto Serif JP'));
-  assert.ok(lines.some((line) => Array.from(line.text).length * fontSize(line) * 0.6 > form.infoWidth));
+  for (const comment of [
+    `${"あ".repeat(14)}。続き`,
+    `${"あ".repeat(13)}「楽しい！」次の文`,
+    `${"あ".repeat(14)}、。！？）続き`,
+    `${"あ".repeat(14)}\n別の行`,
+  ]) {
+    form.comment = comment;
+    const lines = render(form).filter((call) =>
+      call.font.includes("Noto Serif JP"),
+    );
+    assert.ok(lines.length > 1);
+    assert.equal(
+      lines.map((line) => line.text).join(""),
+      `“ ${comment.replaceAll("\n", "")} ”`,
+    );
+    for (const line of lines.slice(1))
+      assert.doesNotMatch(line.text.trimStart(), /^[、。！？）」”]/u);
+    for (const line of lines.slice(0, -1))
+      assert.doesNotMatch(line.text.trimEnd(), /[「（“]$/u);
+    assert.ok(
+      lines.every(
+        (line) =>
+          Array.from(line.text).length * fontSize(line) * 0.6 <= form.infoWidth,
+      ),
+    );
+  }
+});
+
+test("comment wrapping does not split Latin words at line boundaries", () => {
+  const form = initialForm();
+  form.infoWidth = INFO_WIDTH_MIN;
+  form.comment = "写真：@molkky_mania のXより";
+  let lines = render(form).filter((call) =>
+    call.font.includes("Noto Serif JP"),
+  );
+  const handleLines = lines.filter((line) =>
+    line.text.includes("molkky_mania"),
+  );
+  assert.equal(handleLines.length, 1);
+  assert.ok(handleLines[0].text.includes("@molkky_mania"));
+
+  const longWord = "molkky_mania".repeat(4);
+  form.comment = longWord;
+  lines = render(form).filter((call) =>
+    call.font.includes("Noto Serif JP"),
+  );
+  assert.equal(
+    lines.filter((line) => line.text.includes(longWord)).length,
+    1,
+  );
+});
+
+test("unbreakable punctuation sequences remain within the comment width", () => {
+  const form = initialForm();
+  form.infoWidth = INFO_WIDTH_MIN;
+  form.comment = `あ${"。".repeat(40)}`;
+  const lines = render(form).filter((call) =>
+    call.font.includes("Noto Serif JP"),
+  );
+  assert.ok(
+    lines.some(
+      (line) =>
+        Array.from(line.text).length * fontSize(line) * 0.6 > form.infoWidth,
+    ),
+  );
   assert.ok(lines.every((line) => line.maxWidth === form.infoWidth));
 });
 
-test('rank labels align with names, duplicates appear once, and details follow each highlighted entry', () => {
+test("rank labels align with names, duplicates appear once, and details follow each highlighted entry", () => {
   const form = initialForm();
-  const first = { ...form.ranks[0], names: '優勝者' };
-  const second = { ...form.ranks[1], names: '二位の一人目', points: '42', affiliation: 'チーム', area: '東京', showAffiliation: true, showArea: true };
-  const tied = { ...newRank(2), names: '二位の二人目', highlighted: true };
-  const ninth = { ...newRank(9), names: '九位の一人目' };
-  const tiedNinth = { ...newRank(9), names: '九位の二人目' };
+  const first = { ...form.ranks[0], names: "優勝者" };
+  const second = {
+    ...form.ranks[1],
+    names: "二位の一人目",
+    points: "42",
+    affiliation: "チーム",
+    area: "東京",
+    showAffiliation: true,
+    showArea: true,
+  };
+  const tied = { ...newRank(2), names: "二位の二人目", highlighted: true };
+  const ninth = { ...newRank(9), names: "九位の一人目" };
+  const tiedNinth = { ...newRank(9), names: "九位の二人目" };
   form.ranks = [first, second, tied, ninth, tiedNinth];
   const calls = render(form);
   const find = (text) => calls.find((call) => call.text === text);
-  assert.equal(calls.filter((call) => call.text === '2nd').length, 1);
-  assert.equal(calls.filter((call) => call.text === '9th').length, 1);
-  assert.equal(find('42 Pts. / チーム / 東京').color, '#fffaf3');
-  assert.equal(find('二位の二人目').color, '#cffe00');
-  assert.ok(fontSize(find('2nd')) < fontSize(find('1st')));
-  const visualCenter = (call) => call.y - (fontSize(call) * 0.7 - fontSize(call) * 0.15) / 2;
-  assert.equal(visualCenter(find('1st')), visualCenter(find('優勝者')));
+  assert.equal(calls.filter((call) => call.text === "2nd").length, 1);
+  assert.equal(calls.filter((call) => call.text === "9th").length, 1);
+  assert.equal(find("42 Pts. / チーム / 東京").color, "#fffaf3");
+  assert.equal(find("二位の二人目").color, "#cffe00");
+  assert.ok(fontSize(find("2nd")) < fontSize(find("1st")));
+  const visualCenter = (call) =>
+    call.y - (fontSize(call) * 0.7 - fontSize(call) * 0.15) / 2;
+  assert.equal(visualCenter(find("1st")), visualCenter(find("優勝者")));
 });
 
-test('long names remain on their input line and use a smaller font', () => {
+test("multiline names share a font size sized to the longest line", () => {
   const form = initialForm();
-  const longName = 'とても長い選手名'.repeat(12);
+  const longName = "とても長い選手名".repeat(12);
   form.ranks = [{ ...form.ranks[0], names: `短い名前\n${longName}` }];
   const calls = render(form);
-  const first = calls.find((call) => call.text === '短い名前');
+  const first = calls.find((call) => call.text === "短い名前");
   const long = calls.find((call) => call.text === longName);
   assert.ok(long);
-  assert.equal(calls.filter((call) => call.text.includes('とても長い選手名')).length, 1);
-  assert.ok(fontSize(long) < fontSize(first));
+  assert.equal(
+    calls.filter((call) => call.text.includes("とても長い選手名")).length,
+    1,
+  );
+  assert.equal(fontSize(first), fontSize(long));
+  assert.ok(fontSize(long) < 70);
   assert.ok(long.y > first.y);
 });
 
-test('multiple names have extra spacing and details and later ranks remain below them', () => {
+test("dense rank lists start higher and use the expanded vertical area", () => {
+  const form = initialForm();
+  form.ranks = Array.from({ length: 16 }, (_, index) => ({
+    ...newRank(index + 1),
+    names: `選手${index + 1}`,
+    points: "1",
+  }));
+  const calls = render(form);
+  const firstPlace = calls.find((call) => call.text === "1st");
+  const lastPoints = calls
+    .filter((call) => call.text === "1 Pts.")
+    .at(-1);
+  assert.ok(firstPlace.absoluteY < 720);
+  assert.ok(lastPoints.absoluteY > 1280 && lastPoints.absoluteY < 1300);
+});
+
+test("multiple names have extra spacing and details and later ranks remain below them", () => {
   const form = initialForm();
   form.ranks = [
-    { ...form.ranks[0], names: '一人目\n二人目', points: '42' },
-    { ...form.ranks[1], names: '次の順位' },
+    { ...form.ranks[0], names: "一人目\n二人目", points: "42" },
+    { ...form.ranks[1], names: "次の順位" },
   ];
   const calls = render(form);
   const find = (text) => calls.find((call) => call.text === text);
-  const first = find('一人目');
-  const second = find('二人目');
+  const first = find("一人目");
+  const second = find("二人目");
   assert.ok(second.y - first.y > fontSize(first) * 1.2);
-  assert.ok(find('42 Pts.').y > second.y);
-  assert.ok(find('次の順位').y > find('42 Pts.').y);
+  assert.ok(find("42 Pts.").y > second.y);
+  assert.ok(find("次の順位").y > find("42 Pts.").y);
 });
 
-test('layout width reallocates space between event information and rank names', () => {
+test("layout width reallocates space between event information and rank names", () => {
   const form = initialForm();
-  form.title = '大会情報の長い名前'.repeat(3);
-  form.ranks = [{ ...form.ranks[0], names: '長い選手名'.repeat(8) }];
+  form.title = "大会情報の長い名前".repeat(3);
+  form.ranks = [{ ...form.ranks[0], names: "長い選手名".repeat(8) }];
   form.infoWidth = INFO_WIDTH_MIN;
   const narrow = render(form);
   form.infoWidth = INFO_WIDTH_MAX;
   const wide = render(form);
-  const rankName = (calls) => calls.find((call) => call.text === form.ranks[0].names);
+  const rankName = (calls) =>
+    calls.find((call) => call.text === form.ranks[0].names);
   assert.ok(rankName(wide).absoluteX > rankName(narrow).absoluteX);
   assert.ok(fontSize(rankName(wide)) < fontSize(rankName(narrow)));
   assert.ok(wide.some((call) => call.text === form.title));

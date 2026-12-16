@@ -13,9 +13,14 @@ import { lasPlus } from "line-awesome/icons/las-plus";
 import { lasTrash } from "line-awesome/icons/las-trash";
 import { lasTimes } from "line-awesome/icons/las-times";
 import { lasImage } from "line-awesome/icons/las-image";
+import { lasUndo } from "line-awesome/icons/las-undo";
 import {
+  INFO_WIDTH_DEFAULT,
   INFO_WIDTH_MAX,
   INFO_WIDTH_MIN,
+  PHOTO_HEIGHT_DEFAULT,
+  PHOTO_HEIGHT_MAX,
+  PHOTO_HEIGHT_MIN,
   initialForm,
   parseFormData,
   newRank,
@@ -239,10 +244,25 @@ function App() {
   ]);
 
   function updateField(
-    key: Exclude<keyof FormData, "ranks" | "infoWidth">,
+    key: Exclude<keyof FormData, "ranks" | "infoWidth" | "photoHeight">,
     value: string,
   ) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function resetPhotoAdjustments() {
+    setCrop({ x: 50, y: 50, zoom: 1 });
+    setForm((current) => ({
+      ...current,
+      photoHeight: PHOTO_HEIGHT_DEFAULT,
+    }));
+  }
+
+  function resetInfoWidth() {
+    setForm((current) => ({
+      ...current,
+      infoWidth: INFO_WIDTH_DEFAULT,
+    }));
   }
 
   function updateRank(id: string, change: Partial<Rank>) {
@@ -356,8 +376,8 @@ function App() {
       <main className="workspace">
         <div className="intro">
           <div>
-            <h1 className="title is-3">モルック大会の結果を画像にしよう</h1>
-            <p>大会に参加した記録を残そう。シェアできる画像を作成します。</p>
+            <h1 className="title is-3">モルックの結果を1枚の画像に</h1>
+            <p>大会や勝負の記録を残そう。シェアできる画像を作成します。</p>
           </div>
           <span className="intro-note">
             入力内容はこのブラウザーに保存されます
@@ -428,6 +448,15 @@ function App() {
                   <LaIcon icon={lasCamera} />
                 </span>
                 <h2 className="title is-5">メイン写真</h2>
+                <button
+                  className="button is-ghost is-small adjustment-reset"
+                  type="button"
+                  aria-label="メイン写真の調整をリセット"
+                  onClick={resetPhotoAdjustments}
+                >
+                  <LaIcon icon={lasUndo} />
+                  調整をリセット
+                </button>
               </div>
               <input
                 ref={fileRef}
@@ -458,6 +487,22 @@ function App() {
                   </button>
                 )}
               </div>
+              <Field label={`高さ ${form.photoHeight} px`}>
+                <input
+                  className="slider"
+                  type="range"
+                  min={PHOTO_HEIGHT_MIN}
+                  max={PHOTO_HEIGHT_MAX}
+                  step="0.5"
+                  value={form.photoHeight}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      photoHeight: Number(event.target.value),
+                    }))
+                  }
+                />
+              </Field>
               {file && (
                 <div className="crop-controls">
                   <Field label={`拡大 ${crop.zoom.toFixed(1)}倍`}>
@@ -539,6 +584,15 @@ function App() {
                   <LaIcon icon={lasCalendar} />
                 </span>
                 <h2 className="title is-5">大会情報</h2>
+                <button
+                  className="button is-ghost is-small adjustment-reset"
+                  type="button"
+                  aria-label="大会情報の幅をリセット"
+                  onClick={resetInfoWidth}
+                >
+                  <LaIcon icon={lasUndo} />
+                  調整をリセット
+                </button>
               </div>
               <Field label="幅">
                 <input
@@ -626,7 +680,7 @@ function App() {
                     onChange={(e) =>
                       updateField("participants", e.target.value)
                     }
-                    placeholder="例：32人"
+                    placeholder="例：32"
                   />
                 </Field>
               </div>

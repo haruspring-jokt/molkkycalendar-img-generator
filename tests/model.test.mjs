@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_BACKGROUND, INFO_WIDTH_DEFAULT, INFO_WIDTH_MAX, INFO_WIDTH_MIN, initialForm, ordinal, parseFormData, rankNumber } from '../src/model.ts';
+import { DEFAULT_BACKGROUND, INFO_WIDTH_DEFAULT, INFO_WIDTH_MAX, INFO_WIDTH_MIN, PHOTO_HEIGHT_DEFAULT, PHOTO_HEIGHT_MAX, PHOTO_HEIGHT_MIN, initialForm, ordinal, parseFormData, rankNumber } from '../src/model.ts';
 
 test('existing saved drafts load with the previous first-place emphasis', () => {
   const saved = initialForm();
@@ -33,6 +33,20 @@ test('saved drafts retain the layout width and old drafts receive the original w
   }
   for (const width of [INFO_WIDTH_MIN - 1, INFO_WIDTH_MAX + 1, NaN, 400.5]) {
     form.infoWidth = width;
+    assert.equal(parseFormData(form), null);
+  }
+});
+
+test('photo height is saved, bounded, and defaults for older drafts', () => {
+  const form = initialForm();
+  delete form.photoHeight;
+  assert.equal(parseFormData(form).photoHeight, PHOTO_HEIGHT_DEFAULT);
+  for (const height of [PHOTO_HEIGHT_MIN, PHOTO_HEIGHT_MAX]) {
+    form.photoHeight = height;
+    assert.equal(parseFormData(form).photoHeight, height);
+  }
+  for (const height of [PHOTO_HEIGHT_MIN - 1, PHOTO_HEIGHT_MAX + 1, NaN]) {
+    form.photoHeight = height;
     assert.equal(parseFormData(form), null);
   }
 });
