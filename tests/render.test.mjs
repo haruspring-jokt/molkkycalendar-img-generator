@@ -4,6 +4,8 @@ import { createServer } from "vite";
 import {
   INFO_WIDTH_MAX,
   INFO_WIDTH_MIN,
+  MATCH_INFO_WIDTH_DEFAULT,
+  MATCH_INFO_WIDTH_MAX,
   initialForm,
   newRank,
 } from "../src/model.ts";
@@ -99,6 +101,7 @@ function render(
       "headerLeft",
       "headerRight",
       "tournamentInfo",
+      "matchInfo",
       "footerLeft",
       "quoteStart",
       "quoteEnd",
@@ -153,6 +156,7 @@ test("theme-specific parts follow the selected background while common parts sta
       );
       assert.match(assets.headerLeft.source, /header_left_blue\.svg$/);
       assert.match(assets.tournamentInfo.source, /tournament_info_blue\.svg$/);
+      assert.match(assets.matchInfo.source, /match_info_blue\.svg$/);
       assert.match(assets.footerLeft.source, /footer_left_blue\.svg$/);
     }
     for (const assets of orangeAssets) {
@@ -172,6 +176,7 @@ test("theme-specific parts follow the selected background while common parts sta
         assets.tournamentInfo.source,
         /tournament_info_orange\.svg$/,
       );
+      assert.match(assets.matchInfo.source, /match_info_orange\.svg$/);
       assert.match(assets.footerLeft.source, /footer_left_orange\.svg$/);
     }
     assert.equal(
@@ -232,6 +237,232 @@ test("header SVGs are drawn below the photo and the tournament label leaves a ga
     photoIndex,
   );
   assert.ok(photoIndex < tournamentInfoIndex);
+});
+
+test("match mode uses the match label and places two players around their set counts", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players[0] = {
+    ...form.players[0],
+    name: "選手A",
+    sets: "3",
+    outcome: "WIN",
+    details: "東京",
+  };
+  form.players[1] = {
+    ...form.players[1],
+    name: "選手B",
+    sets: "2",
+    outcome: "Lose",
+  };
+  form.gameType = "準決勝";
+  form.comment = "試合コメント";
+  const imageCalls = [];
+  const calls = render(form, undefined, [], imageCalls);
+  const imageNames = imageCalls.map((call) => call.image.name);
+  assert.ok(imageNames.includes("matchInfo"));
+  assert.ok(!imageNames.includes("tournamentInfo"));
+  const xOf = (text) => calls.find((call) => call.text === text)?.x;
+  assert.ok(xOf("選手A") < xOf("3"));
+  assert.ok(xOf("3") < xOf("2"));
+  assert.ok(xOf("2") < xOf("選手B"));
+  assert.ok(calls.some((call) => call.text === "準決勝"));
+  assert.ok(calls.some((call) => call.text === "試合コメント"));
+  assert.equal(calls.find((call) => call.text === "試合コメント").maxWidth, 1014);
+  assert.ok(calls.find((call) => call.text === "試合コメント").absoluteY > calls.find((call) => call.text === "選手B").absoluteY);
+  assert.ok(!calls.some((call) => call.text === "1st"));
+});
+
+test("three or more match players render as vertically ordered rows", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players = ["選手A", "選手B", "選手C"].map((name, index) => ({
+    id: `player-${index}`,
+    name,
+    sets: String(index + 1),
+    outcome: "",
+    details: "",
+  }));
+  const calls = render(form);
+  const rows = form.players.map((player) =>
+    calls.find((call) => call.text === player.name),
+  );
+  assert.ok(rows.every(Boolean));
+  assert.ok(rows[0].absoluteY < rows[1].absoluteY);
+  assert.ok(rows[1].absoluteY < rows[2].absoluteY);
+});
+
+test("match players are vertically centered between game info and comment", () => {
+  for (const count of [1, 2, 3, 10]) {
+    for (const comment of ["コメント", "長いコメントです。".repeat(130)]) {
+      const form = initialForm();
+      form.mode = "match";
+      form.comment = comment;
+      form.players = Array.from({ length: count }, (_, index) => ({
+        id: `player-${index}`,
+        name: `選手${index}`,
+        sets: String(index),
+        outcome: "",
+        details: "",
+      }));
+      const imageCalls = [];
+      const calls = render(form, undefined, [], imageCalls);
+      const first = calls.find((call) => call.text === "選手0");
+      const firstOffset = count === 2 ? 8 + 44 + 58 * 0.275 : 2 + 25 + 38 * 0.275;
+      const infoBottom = 670 + 124;
+      const quoteTop = imageCalls.find((call) => call.image.name === "quoteStart").args[1];
+      const naturalHeight = count === 2 ? 122 : (count - 1) * 76 + 48;
+      const scale = Math.min(1, (quoteTop - infoBottom - 32) / naturalHeight);
+      const playerTop = first.absoluteY - firstOffset * scale;
+      const playerHeight = naturalHeight * scale;
+      assert.ok(Math.abs((playerTop - infoBottom) - (quoteTop - playerTop - playerHeight)) < 1e-8);
+    }
+  }
+});
+
+test("without a comment, match players are centered above the footer", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players[0].name = "選手0";
+  const calls = render(form);
+  const playerTop =
+    calls.find((call) => call.text === "選手0").absoluteY - (-15 + 44 + 58 * 0.275);
+  assert.ok(Math.abs((playerTop - (670 + 124)) - (1325 - playerTop - 58)) < 1e-8);
+});
+
+test("match player list stays centered and expands for longer names", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players = ["選手A", "選手B", "選手C"].map((name, index) => ({
+    id: `player-${index}`,
+    name,
+    sets: String(index + 1),
+    outcome: "DRAW",
+    details: "",
+  }));
+  const short = render(form);
+  const shortName = short.find((call) => call.text === "選手A");
+  const shortScore = short.find((call) => call.text === "1");
+  assert.ok(shortName.absoluteX > 300);
+  assert.ok(shortScore.absoluteX > 540 && shortScore.absoluteX < 700);
+  assert.equal(shortScore.absoluteX - shortScore.maxWidth / 2 - (shortName.absoluteX + shortName.maxWidth), 24);
+  assert.equal(short.find((call) => call.text === "DRAW").absoluteX, shortScore.absoluteX);
+
+  form.players[0].details = "所属情報".repeat(50);
+  const withDetails = render(form);
+  assert.equal(withDetails.find((call) => call.text === "選手A").font, shortName.font);
+  assert.equal(withDetails.find((call) => call.text === "1").absoluteX, shortScore.absoluteX);
+
+  form.players[0].name = "とても長い選手名".repeat(5);
+  const long = render(form);
+  assert.ok(long.find((call) => call.text === "1").absoluteX > shortScore.absoluteX);
+  assert.ok(long.find((call) => call.text === form.players[0].name).absoluteX >= 27);
+});
+
+test("match game type supports custom labels and best X", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.gameType = "その他";
+  form.gameTypeOther = "順位決定戦";
+  form.gameTypeSubtitle = "PLACEMENT";
+  assert.ok(render(form).some((call) => call.text === "順位決定戦"));
+  assert.ok(render(form).some((call) => call.text === "PLACEMENT"));
+  form.gameType = "ベストX";
+  form.gameTypeBestOf = "8";
+  assert.ok(render(form).some((call) => call.text === "ベスト8"));
+});
+
+test("match info and game title use adjacent adjustable widths", () => {
+  const form = initialForm();
+  form.mode = "match";
+  for (const width of [INFO_WIDTH_MIN, MATCH_INFO_WIDTH_DEFAULT, MATCH_INFO_WIDTH_MAX]) {
+    form.matchInfoWidth = width;
+    const calls = render(form);
+    const info = calls.find((call) => call.text === "モルック大会");
+    const game = calls.find((call) => call.text === "決勝");
+    assert.equal(info.absoluteX + info.maxWidth, game.absoluteX);
+    assert.equal(game.x + game.maxWidth, 1053);
+  }
+});
+
+test("match info retains its natural font size when event type is displayed", () => {
+  const form = initialForm();
+  Object.assign(form, {
+    mode: "match",
+    title: "大会タイトル",
+    series: "#大会",
+    organizer: "主催者",
+    date: "2026-12-16",
+    location: "会場",
+    eventType: "",
+    participants: "32",
+  });
+  const withoutType = render(form);
+  form.eventType = "個人戦";
+  const withType = render(form);
+  for (const text of ["大会タイトル", "#大会", "主催者", "2026.12.16 会場"]) {
+    const before = withoutType.find((call) => call.text === text);
+    const after = withType.find((call) => call.text === text);
+    assert.equal(before.font, after.font);
+    assert.equal(before.absoluteY, after.absoluteY);
+  }
+  assert.equal(fontSize(withType.find((call) => call.text === "個人戦・32名参加")), 23);
+});
+
+test("match player labels use independent widths and scores show outcomes below in Chakra Petch", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players[0] = { ...form.players[0], name: "選手A", sets: "3", outcome: "WIN" };
+  form.players[1] = { ...form.players[1], name: "選手B", sets: "2", outcome: "DRAW" };
+  const before = render(form);
+  form.players[0].details = "所属の詳細".repeat(30);
+  const after = render(form);
+  const find = (calls, text) => calls.find((call) => call.text === text);
+  assert.equal(find(before, "選手A").font, find(after, "選手A").font);
+  assert.equal(find(before, "選手A").x, find(after, "選手A").x);
+  for (const [score, outcome] of [["3", "WIN"], ["2", "DRAW"]]) {
+    const number = find(after, score);
+    const result = find(after, outcome);
+    assert.match(number.font, /700 .*"Chakra Petch"/);
+    assert.match(result.font, /700 .*"Chakra Petch"/);
+    assert.equal(number.x, result.x);
+    assert.ok(result.absoluteY > number.absoluteY);
+  }
+  const rightName = find(after, "選手B");
+  const rightScore = find(after, "2");
+  assert.ok(rightName.x - (rightScore.x + rightScore.maxWidth / 2) <= 16.001);
+});
+
+test("match long comments reflow across full width instead of shrinking horizontally", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.comment = "長いコメントです。".repeat(130);
+  form.author = "記録者";
+  const calls = render(form);
+  const commentLines = calls.filter((call) => call.font.includes('"Noto Serif JP"'));
+  assert.ok(commentLines.length > 1);
+  assert.ok(commentLines.every((call) => call.absoluteX === 39 && call.maxWidth === 1014));
+  assert.ok(commentLines.at(-1).absoluteY < 1325);
+  assert.ok(calls.find((call) => call.text === "── 記録者").absoluteY < 1325);
+});
+
+test("match comment stays below a long player list with maximum photo height", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.photoHeight = 650;
+  form.comment = "コメント";
+  form.players = Array.from({ length: 10 }, (_, index) => ({
+    id: `player-${index}`,
+    name: `Player${index}`,
+    sets: String(index),
+    outcome: "",
+    details: "",
+  }));
+  const calls = render(form);
+  const lastPlayer = calls.find((call) => call.text === "Player9");
+  const comment = calls.find((call) => call.text === "コメント");
+  assert.ok(comment.absoluteY > lastPlayer.absoluteY);
+  assert.ok(comment.absoluteY < 1300);
 });
 
 test("photo height adjusts its crop and moves the lower sections together", () => {

@@ -358,6 +358,9 @@ select {
 }
 
 .status-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin-top: 12px;
   padding: 12px;
   border-radius: 8px;
@@ -365,6 +368,15 @@ select {
   color: #58443a;
   font-size: .8rem;
   overflow-wrap: anywhere;
+}
+
+.status-message span {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-message .delete {
+  flex-shrink: 0;
 }
 
 .form-column {
@@ -407,6 +419,29 @@ select {
   margin: -4px 0 18px;
   color: #887a74;
   font-size: .82rem;
+}
+
+.editor-card .field.mode-buttons {
+  display: flex;
+  margin-bottom: 0;
+}
+
+.mode-button {
+  justify-content: center;
+  font-weight: 700;
+}
+
+.button.mode-button[aria-pressed="true"] {
+  border-color: #a94c2e;
+  background-color: #a94c2e;
+  color: #fff;
+}
+
+.button.mode-button[aria-pressed="true"]:hover,
+.button.mode-button[aria-pressed="true"]:focus {
+  border-color: #843f29;
+  background-color: #843f29;
+  color: #fff;
 }
 
 .fields-grid {
@@ -668,6 +703,128 @@ select {
   text-align: center;
 }
 
+.app-shell.is-match-mode {
+  color: #243b55;
+  background: #f3f6fa;
+}
+
+.is-match-mode .site-header,
+.is-match-mode .site-footer,
+.is-match-mode .editor-card,
+.is-match-mode .menu-toggle,
+.is-match-mode .menu-close {
+  border-color: #dce5ef;
+}
+
+.is-match-mode .brand-mark,
+.is-match-mode .floating-preview {
+  background: #285d9f;
+}
+
+.is-match-mode .intro .title,
+.is-match-mode .card-heading .title,
+.is-match-mode .preview-heading .title,
+.is-match-mode .modal-preview-heading .title,
+.is-match-mode .link-drawer-heading h2 {
+  color: #243b55;
+}
+
+.is-match-mode .step-number {
+  color: #285d9f;
+  background: #e7f0fb;
+}
+
+.is-match-mode .editor-card .label,
+.is-match-mode .rank-select-label,
+.is-match-mode .highlight-check,
+.is-match-mode .detail-check {
+  color: #405b78;
+}
+
+.is-match-mode .editor-card .input,
+.is-match-mode .editor-card .textarea,
+.is-match-mode .editor-card .select select {
+  color: #243f60;
+  background: #fbfdff;
+  border-color: #b9cde2;
+}
+
+.is-match-mode .editor-card .input:focus,
+.is-match-mode .editor-card .textarea:focus,
+.is-match-mode .editor-card .select select:focus {
+  border-color: #3472b7;
+  box-shadow: 0 0 0 .125em #3472b733;
+}
+
+.is-match-mode .editor-card .select:not(.is-multiple):not(.is-loading)::after {
+  border-color: #285d9f;
+}
+
+.is-match-mode .slider {
+  accent-color: #285d9f;
+}
+
+.is-match-mode .highlight-check input:checked,
+.is-match-mode .detail-check input:checked {
+  border-color: #285d9f;
+  background: #285d9f;
+}
+
+.is-match-mode .highlight-check input:focus-visible,
+.is-match-mode .detail-check input:focus-visible,
+.is-match-mode .file-input-native:focus-visible+.photo-actions label,
+.is-match-mode .menu-toggle:focus-visible,
+.is-match-mode .menu-close:focus-visible,
+.is-match-mode .footer-link-group a:focus-visible {
+  outline-color: #285d9f;
+}
+
+.is-match-mode .rank-editor {
+  background: #f8fbff;
+  border-color: #dce7f3;
+}
+
+.is-match-mode .button.is-primary,
+.is-match-mode .button.mode-button[aria-pressed="true"] {
+  color: #fff;
+  background-color: #285d9f;
+  border-color: #285d9f;
+}
+
+.is-match-mode .button.is-primary:hover,
+.is-match-mode .button.is-primary:focus,
+.is-match-mode .button.mode-button[aria-pressed="true"]:hover,
+.is-match-mode .button.mode-button[aria-pressed="true"]:focus {
+  color: #fff;
+  background-color: #204c83;
+  border-color: #204c83;
+}
+
+.is-match-mode .button.is-light {
+  color: #285d9f;
+  background-color: #edf4fb;
+}
+
+.is-match-mode .button.is-light:hover,
+.is-match-mode .button.is-light:focus {
+  color: #204c83;
+  background-color: #dceaf8;
+}
+
+.is-match-mode .button.is-ghost,
+.is-match-mode .footer-link-group a {
+  color: #285d9f;
+}
+
+.is-match-mode .add-rank {
+  border-color: #b9cde2;
+}
+
+.is-match-mode .status-message {
+  color: #294b70;
+  background: #e7f0fb;
+}
+
 @media (max-width: 900px) {
   .workspace-grid {
     grid-template-columns: 1fr;
@@ -748,12 +905,17 @@ select {
     box-shadow: 0 6px 14px #30292520;
   }
 
+  .is-match-mode .preview-column {
+    background: #f3f6fa;
+  }
+
   .preview-heading {
     margin-bottom: 6px;
   }
 
   .preview-heading .title {
-    display: none;
+    display: block;
+    font-size: .85rem;
   }
 
   .preview-frame .floating-preview {

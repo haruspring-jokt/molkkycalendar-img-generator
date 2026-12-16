@@ -1,5 +1,5 @@
 import { ordinal, PHOTO_HEIGHT_DEFAULT, rankNumber } from "./model";
-import type { FormData, Rank } from "./model";
+import type { FormData, Player, Rank } from "./model";
 import { photoCrop } from "./crop";
 
 import defaultPhotoBlueUrl from "../asset/parts/main_default/main_defalut_blue.png";
@@ -16,6 +16,8 @@ import headerLeftOrangeUrl from "../asset/parts/header_footer/header_left_orange
 import headerRightUrl from "../asset/parts/header_footer/header_right_common.svg";
 import tournamentInfoBlueUrl from "../asset/parts/info/tournament_info_blue.svg";
 import tournamentInfoOrangeUrl from "../asset/parts/info/tournament_info_orange.svg";
+import matchInfoBlueUrl from "../asset/parts/info/match_info_blue.svg";
+import matchInfoOrangeUrl from "../asset/parts/info/match_info_orange.svg";
 import footerLeftBlueUrl from "../asset/parts/header_footer/footer_left_blue.svg";
 import footerLeftOrangeUrl from "../asset/parts/header_footer/footer_left_orange.svg";
 import quoteStartUrl from "../asset/parts/quote_start.svg";
@@ -30,6 +32,7 @@ export type Assets = {
   headerLeft: HTMLImageElement;
   headerRight: HTMLImageElement;
   tournamentInfo: HTMLImageElement;
+  matchInfo: HTMLImageElement;
   footerLeft: HTMLImageElement;
   quoteStart: HTMLImageElement;
   quoteEnd: HTMLImageElement;
@@ -85,6 +88,7 @@ export async function loadAssets(backgroundName: string): Promise<Assets> {
     headerLeft,
     headerRight,
     tournamentInfo,
+    matchInfo,
     footerLeft,
     quoteStart,
     quoteEnd,
@@ -97,6 +101,7 @@ export async function loadAssets(backgroundName: string): Promise<Assets> {
     loadImage(isBlue ? headerLeftBlueUrl : headerLeftOrangeUrl),
     loadImage(headerRightUrl),
     loadImage(isBlue ? tournamentInfoBlueUrl : tournamentInfoOrangeUrl),
+    loadImage(isBlue ? matchInfoBlueUrl : matchInfoOrangeUrl),
     loadImage(isBlue ? footerLeftBlueUrl : footerLeftOrangeUrl),
     loadImage(quoteStartUrl),
     loadImage(quoteEndUrl),
@@ -110,6 +115,7 @@ export async function loadAssets(backgroundName: string): Promise<Assets> {
     !headerLeft ||
     !headerRight ||
     !tournamentInfo ||
+    !matchInfo ||
     !footerLeft ||
     !quoteStart ||
     !quoteEnd
@@ -125,6 +131,7 @@ export async function loadAssets(backgroundName: string): Promise<Assets> {
     headerLeft,
     headerRight,
     tournamentInfo,
+    matchInfo,
     footerLeft,
     quoteStart,
     quoteEnd,
@@ -270,6 +277,9 @@ function drawInfo(
   form: FormData,
   startY: number,
   maxHeight: number,
+  includeMetadata = true,
+  includeComment = true,
+  width = form.infoWidth,
 ) {
   const rows: TextLine[] = [];
   let commentRange: { start: number; end: number } | null = null;
@@ -286,12 +296,7 @@ function drawInfo(
   ) => {
     if (!text.trim()) return;
     setFont(ctx, size, family, weight);
-    const lines = linesFor(
-      ctx,
-      text,
-      form.infoWidth - indent,
-      typography,
-    );
+    const lines = linesFor(ctx, text, width - indent, typography);
     for (const [index, line] of lines.entries()) {
       rows.push({
         text: line,
@@ -305,31 +310,33 @@ function drawInfo(
       });
     }
   };
-  add(form.title, 28, 700, "Noto Sans JP", 6, false, 0, 0);
-  add(form.series.replace(/[ \t\u3000]+/g, "\n"), 21, 400);
-  if (form.organizer.trim())
-    add(`${form.organizer}`, 23, 500, "Noto Sans JP", 6, false, 0, 0);
-  add(
-    [form.date.replaceAll("-", "."), form.location].filter(Boolean).join(" "),
-    23,
-    500,
-    "Noto Sans JP",
-    6,
-    false,
-    0,
-    0,
-  );
-  const participantUnit =
-    form.eventType === "個人戦"
-      ? "名"
-      : ["チーム戦", "団体戦"].includes(form.eventType)
-        ? "チーム"
-        : "";
-  const participantLabel = form.participants
-    ? `${form.participants}${participantUnit}参加`
-    : "";
-  add([form.eventType, participantLabel].filter(Boolean).join("・"), 23);
-  if (form.comment.trim()) {
+  if (includeMetadata) {
+    add(form.title, 28, 700, "Noto Sans JP", 6, false, 0, 0);
+    add(form.series.replace(/[ \t\u3000]+/g, "\n"), 21, 400);
+    if (form.organizer.trim())
+      add(`${form.organizer}`, 23, 500, "Noto Sans JP", 6, false, 0, 0);
+    add(
+      [form.date.replaceAll("-", "."), form.location].filter(Boolean).join(" "),
+      23,
+      500,
+      "Noto Sans JP",
+      6,
+      false,
+      0,
+      0,
+    );
+    const participantUnit =
+      form.eventType === "個人戦"
+        ? "名"
+        : ["チーム戦", "団体戦"].includes(form.eventType)
+          ? "チーム"
+          : "";
+    const participantLabel = form.participants
+      ? `${form.participants}${participantUnit}参加`
+      : "";
+    add([form.eventType, participantLabel].filter(Boolean).join("・"), 23);
+  }
+  if (includeComment && form.comment.trim()) {
     const lastInfoRow = rows.at(-1);
     if (lastInfoRow) lastInfoRow.gap += 36;
     const start = rows.length;
@@ -358,14 +365,14 @@ function drawInfo(
     ctx.textAlign = row.align;
     ctx.fillText(
       row.text,
-      row.align === "right" ? form.infoWidth : row.indent,
+      row.align === "right" ? width : row.indent,
       y,
-      form.infoWidth - row.indent,
+      width - row.indent,
     );
     if (commentRange?.end === index + 1) {
       ctx.drawImage(
         assets.quoteEnd,
-        form.infoWidth - 12,
+        width - 12,
         y + 4,
         quoteSize,
         quoteSize,
@@ -373,6 +380,232 @@ function drawInfo(
     }
   }
   ctx.restore();
+  return totalHeight * scale;
+}
+
+function drawGameType(ctx: CanvasRenderingContext2D, form: FormData, y: number) {
+  const gameType =
+    form.gameType === "その他"
+      ? form.gameTypeOther.trim()
+      : form.gameType === "ベストX"
+        ? `ベスト${form.gameTypeBestOf.trim() || "X"}`
+        : form.gameType;
+  const englishLabel: Record<string, string> = {
+    決勝: "FINAL",
+    準決勝: "SEMI-FINAL",
+    準々決勝: "QUARTER-FINAL",
+    "ベストX": form.gameTypeBestOf.trim()
+      ? `BEST ${form.gameTypeBestOf.trim()}`
+      : "BEST",
+  };
+  const title = gameType || "試合";
+  const maxWidth = 1026 - form.matchInfoWidth;
+  const x = 27 + form.matchInfoWidth;
+  setFont(ctx, 78, "Noto Sans JP", 700);
+  const measuredWidth = ctx.measureText(title).width;
+  const titleSize =
+    measuredWidth > maxWidth ? (78 * maxWidth) / measuredWidth : 78;
+  ctx.save();
+  ctx.fillStyle = "#fffaf3";
+  ctx.textAlign = "left";
+  setFont(ctx, titleSize, "Noto Sans JP", 700);
+  ctx.fillText(title, x, y, maxWidth);
+  setFont(ctx, 20, "Chakra Petch", 400);
+  const subtitle =
+    form.gameType === "その他"
+      ? form.gameTypeSubtitle.trim() || "MATCH"
+      : englishLabel[form.gameType] ?? "MATCH";
+  ctx.fillText(subtitle, x, y + 88, maxWidth);
+  ctx.restore();
+}
+
+function drawFitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  centerY: number,
+  width: number,
+  size: number,
+  minSize: number,
+  align: CanvasTextAlign = "left",
+  color = "#fffaf3",
+  family = "Noto Sans JP",
+) {
+  if (!text.trim()) return;
+  const line = text.replaceAll("\n", " ");
+  setFont(ctx, size, family, 700);
+  const textWidth = ctx.measureText(line).width;
+  const fittedSize =
+    textWidth > width ? Math.max(minSize, size * (width / textWidth)) : size;
+  setFont(ctx, fittedSize, family, 700);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  drawCenteredText(ctx, line, x, centerY, width);
+}
+
+function drawMatchPlayers(
+  ctx: CanvasRenderingContext2D,
+  players: Player[],
+  y: number,
+  scale: number,
+) {
+  ctx.save();
+  if (players.length === 2) {
+    const [left, right] = players;
+    if (left && right) {
+      const winnerColor = (player: Player) =>
+        player.outcome === "WIN" ? "#cffe00" : "#fffaf3";
+      const measure = (text: string, size: number, family: string) => {
+        setFont(ctx, size, family, 700);
+        return ctx.measureText(text.replaceAll("\n", " ")).width;
+      };
+      const nameWidth = (player: Player) =>
+        Math.max(measure(player.name, 58, "Noto Sans JP"), 1);
+      const scoreWidth = (player: Player) =>
+        Math.max(
+          measure(player.sets, 122, "Chakra Petch"),
+          measure(player.outcome, 20, "Chakra Petch"),
+          60,
+        );
+      const gap = 16;
+      const availableWidth = 1026 - gap * 3;
+      const leftScoreWidth = Math.min(scoreWidth(left), availableWidth / 4);
+      const rightScoreWidth = Math.min(scoreWidth(right), availableWidth / 4);
+      const availableNames = availableWidth - leftScoreWidth - rightScoreWidth;
+      const leftNaturalWidth = nameWidth(left);
+      const rightNaturalWidth = nameWidth(right);
+      const naturalNames = leftNaturalWidth + rightNaturalWidth;
+      const leftWidth =
+        naturalNames <= availableNames
+          ? leftNaturalWidth
+          : availableNames * (leftNaturalWidth / naturalNames);
+      const rightWidth =
+        naturalNames <= availableNames
+          ? rightNaturalWidth
+          : availableNames - leftWidth;
+      const contentWidth = leftWidth + rightWidth + leftScoreWidth + rightScoreWidth + gap * 3;
+      const leftX = (1080 - contentWidth) / 2;
+      const leftScoreX = leftX + leftWidth + gap + leftScoreWidth / 2;
+      const rightScoreX = leftScoreX + leftScoreWidth / 2 + gap + rightScoreWidth / 2;
+      const rightX = rightScoreX + rightScoreWidth / 2 + gap;
+      drawFitText(ctx, left.name, leftX, y + 44, leftWidth, 58, 1, "left", winnerColor(left));
+      drawFitText(ctx, left.details, leftX + leftWidth, y + 91, leftX + leftWidth - 27, 19, 1, "right");
+      drawFitText(ctx, left.sets, leftScoreX, y + 53, leftScoreWidth, 122, 1, "center", winnerColor(left), "Chakra Petch");
+      drawFitText(ctx, left.outcome.toUpperCase(), leftScoreX, y + 120, leftScoreWidth, 20, 1, "center", winnerColor(left), "Chakra Petch");
+      drawFitText(ctx, right.sets, rightScoreX, y + 53, rightScoreWidth, 122, 1, "center", winnerColor(right), "Chakra Petch");
+      drawFitText(ctx, right.outcome.toUpperCase(), rightScoreX, y + 120, rightScoreWidth, 20, 1, "center", winnerColor(right), "Chakra Petch");
+      drawFitText(ctx, right.name, rightX, y + 44, rightWidth, 58, 1, "left", winnerColor(right));
+      drawFitText(ctx, right.details, rightX, y + 91, 1053 - rightX, 19, 1);
+    }
+  } else {
+    const rowHeight = 76;
+    setFont(ctx, 38, "Noto Sans JP", 700);
+    const naturalNameWidth = Math.max(
+      1,
+      ...players.map((player) => ctx.measureText(player.name).width),
+    );
+    setFont(ctx, 48, "Chakra Petch", 700);
+    const naturalScoreWidth = Math.max(
+      60,
+      ...players.map((player) => ctx.measureText(player.sets).width),
+    );
+    const gap = 24;
+    const scoreWidth = Math.min(naturalScoreWidth, 200);
+    const nameWidth = Math.min(naturalNameWidth, 1026 - gap - scoreWidth);
+    const nameX = (1080 - nameWidth - gap - scoreWidth) / 2;
+    const scoreX = nameX + nameWidth + gap + scoreWidth / 2;
+    ctx.translate(540, y);
+    ctx.scale(scale, scale);
+    ctx.translate(-540, 0);
+    players.forEach((player, index) => {
+      const rowY = index * rowHeight;
+      const nameColor = player.outcome === "WIN" ? "#cffe00" : "#fffaf3";
+      setFont(ctx, 16, "Noto Sans JP", 700);
+      const detailsWidth = ctx.measureText(player.details).width;
+      const detailsX = Math.max(27, Math.min(nameX, nameX + nameWidth - detailsWidth));
+      drawFitText(ctx, player.name, nameX, rowY + 25, nameWidth, 38, 1, "left", nameColor);
+      drawFitText(ctx, player.details, detailsX, rowY + 53, nameX + nameWidth - detailsX, 16, 1);
+      drawFitText(ctx, player.sets, scoreX, rowY + 22, scoreWidth, 48, 1, "center", nameColor, "Chakra Petch");
+      drawFitText(ctx, player.outcome.toUpperCase(), scoreX, rowY + 56, scoreWidth, 16, 1, "center", nameColor, "Chakra Petch");
+    });
+  }
+  ctx.restore();
+}
+
+function matchPlayerBounds(players: Player[]): { top: number; bottom: number } {
+  let top = Infinity;
+  let bottom = -Infinity;
+  const include = (text: string, center: number, size: number) => {
+    if (!text.trim()) return;
+    top = Math.min(top, center - size / 2);
+    bottom = Math.max(bottom, center + size / 2);
+  };
+  players.forEach((player, index) => {
+    if (players.length === 2) {
+      include(player.name, 44, 58);
+      include(player.details, 91, 19);
+      include(player.sets, 53, 122);
+      include(player.outcome, 120, 20);
+    } else {
+      const y = index * 76;
+      include(player.name, y + 25, 38);
+      include(player.details, y + 53, 16);
+      include(player.sets, y + 22, 48);
+      include(player.outcome, y + 56, 16);
+    }
+  });
+  return Number.isFinite(top) ? { top, bottom } : { top: 0, bottom: 0 };
+}
+
+function drawMatchComment(
+  ctx: CanvasRenderingContext2D,
+  assets: Assets,
+  form: FormData,
+  startY: number,
+) {
+  if (!form.comment.trim()) return 0;
+  const width = 1014;
+  const maxHeight = 1325 - startY;
+  let size = 29;
+  let lines: string[] = [];
+  let lineHeight = 0;
+  let authorSize = 18;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    setFont(ctx, size, "Noto Serif JP", 700);
+    lines = linesFor(ctx, form.comment, width, true);
+    lineHeight = size * 1.3 + 8 * (size / 29);
+    authorSize = 18 * (size / 29);
+    const height =
+      Math.max(lines.length * lineHeight, (lines.length - 1) * lineHeight + 36 * (size / 29)) +
+      (form.author.trim() ? authorSize * 1.5 : 0);
+    if (height <= maxHeight) break;
+    size *= Math.max(0.25, (maxHeight / height) * 0.95);
+  }
+  const quoteSize = 36 * (size / 29);
+  ctx.save();
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fffaf3";
+  ctx.drawImage(assets.quoteStart, 27, startY - quoteSize, quoteSize, quoteSize);
+  setFont(ctx, size, "Noto Serif JP", 700);
+  lines.forEach((line, index) =>
+    ctx.fillText(line, 39, startY + index * lineHeight, width),
+  );
+  ctx.drawImage(
+    assets.quoteEnd,
+    1053 - quoteSize,
+    startY + (lines.length - 1) * lineHeight + 4 * (size / 29),
+    quoteSize,
+    quoteSize,
+  );
+  if (form.author.trim()) {
+    ctx.textAlign = "right";
+    setFont(ctx, authorSize, "Noto Sans JP", 400);
+    ctx.fillText(`── ${form.author}`, 1053, startY + lines.length * lineHeight, 1026);
+  }
+  ctx.restore();
+  return quoteSize;
 }
 
 type DisplayRank = Rank & { place: number };
@@ -615,7 +848,7 @@ export function renderImage(
     tournamentInfoGap -
     (40.9375 / 75) * tournamentInfoSize;
   ctx.drawImage(
-    assets.tournamentInfo,
+    form.mode === "match" ? assets.matchInfo : assets.tournamentInfo,
     0,
     tournamentInfoY,
     tournamentInfoSize,
@@ -638,8 +871,34 @@ export function renderImage(
     ctx.fillText("NO IMAGE", 540, 430 + photoOffset);
     ctx.textAlign = "left";
   }
-  drawInfo(ctx, assets, form, rankY, 1300 - rankY);
-  drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
+  if (form.mode === "match") {
+    const infoHeight = drawInfo(
+      ctx,
+      assets,
+      form,
+      rankY,
+      290,
+      true,
+      false,
+      form.matchInfoWidth,
+    );
+    drawGameType(ctx, form, rankY + 10);
+    const upperBottom = rankY + Math.max(infoHeight, 124);
+    const hasComment = Boolean(form.comment.trim());
+    const commentY = Math.max(rankY + 430, upperBottom + 150 + 32 + 36);
+    const quoteSize = hasComment ? drawMatchComment(ctx, assets, form, commentY) : 0;
+    const lowerTop = hasComment ? commentY - quoteSize : 1325;
+    const availableHeight = lowerTop - upperBottom - 32;
+    const bounds = matchPlayerBounds(form.players);
+    const naturalPlayerHeight = bounds.bottom - bounds.top;
+    const scale = Math.min(1, availableHeight / Math.max(1, naturalPlayerHeight));
+    const playerHeight = naturalPlayerHeight * scale;
+    const playerTop = upperBottom + (lowerTop - upperBottom - playerHeight) / 2;
+    drawMatchPlayers(ctx, form.players, playerTop - bounds.top * scale, scale);
+  } else {
+    drawInfo(ctx, assets, form, rankY, 1300 - rankY);
+    drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
+    drawPointsNotice(ctx, form.ranks, assets.themeTextColor);
+  }
   ctx.drawImage(assets.footerLeft, 0, 1154, 345, 345);
-  drawPointsNotice(ctx, form.ranks, assets.themeTextColor);
 }

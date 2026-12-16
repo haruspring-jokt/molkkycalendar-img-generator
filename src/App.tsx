@@ -4,6 +4,7 @@ import { LaIcon } from "line-awesome/react";
 import { lasCamera } from "line-awesome/icons/las-camera";
 import { lasCalendar } from "line-awesome/icons/las-calendar";
 import { lasTrophy } from "line-awesome/icons/las-trophy";
+import { lasFire } from "line-awesome/icons/las-fire";
 import { lasComment } from "line-awesome/icons/las-comment";
 import { lasExpand } from "line-awesome/icons/las-expand";
 import { lasDownload } from "line-awesome/icons/las-download";
@@ -18,14 +19,18 @@ import {
   INFO_WIDTH_DEFAULT,
   INFO_WIDTH_MAX,
   INFO_WIDTH_MIN,
+  MATCH_INFO_WIDTH_DEFAULT,
+  MATCH_INFO_WIDTH_MAX,
   PHOTO_HEIGHT_DEFAULT,
   PHOTO_HEIGHT_MAX,
   PHOTO_HEIGHT_MIN,
+  downloadFilename,
   initialForm,
+  newPlayer,
   parseFormData,
   newRank,
 } from "./model";
-import type { FormData, Rank } from "./model";
+import type { FormData, Player, Rank } from "./model";
 import {
   backgroundNames,
   loadAssets,
@@ -57,7 +62,7 @@ const RELATED_LINK_GROUPS = [
       },
       {
         label: "モルック画像ジェネレーター",
-        href: "https://result.jajapatatas.com",
+        href: "https://tulos.jajapatatas.com",
       },
     ],
   },
@@ -395,7 +400,7 @@ function App() {
   ]);
 
   function updateField(
-    key: Exclude<keyof FormData, "ranks" | "infoWidth" | "photoHeight">,
+    key: Exclude<keyof FormData, "ranks" | "infoWidth" | "matchInfoWidth" | "photoHeight">,
     value: string,
   ) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -412,7 +417,9 @@ function App() {
   function resetInfoWidth() {
     setForm((current) => ({
       ...current,
-      infoWidth: INFO_WIDTH_DEFAULT,
+      ...(current.mode === "match"
+        ? { matchInfoWidth: MATCH_INFO_WIDTH_DEFAULT }
+        : { infoWidth: INFO_WIDTH_DEFAULT }),
     }));
   }
 
@@ -422,6 +429,32 @@ function App() {
       ranks: current.ranks.map((rank) =>
         rank.id === id ? { ...rank, ...change } : rank,
       ),
+    }));
+  }
+
+  function updatePlayer(id: string, change: Partial<Player>) {
+    setForm((current) => ({
+      ...current,
+      players: current.players.map((player) =>
+        player.id === id ? { ...player, ...change } : player,
+      ),
+    }));
+  }
+
+  function addPlayer() {
+    setForm((current) => ({
+      ...current,
+      players: [...current.players, newPlayer()],
+    }));
+  }
+
+  function removePlayer(id: string) {
+    setForm((current) => ({
+      ...current,
+      players:
+        current.players.length > 1
+          ? current.players.filter((player) => player.id !== id)
+          : current.players,
     }));
   }
 
@@ -472,11 +505,12 @@ function App() {
   async function download() {
     if (!canvasRef.current || !ready) return;
     try {
+      const filename = downloadFilename(form.title, new Date());
       const blob = await pngBlob(canvasRef.current);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "molkky-result.png";
+      link.download = filename;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMessage("PNG画像をダウンロードしました。");
@@ -507,7 +541,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${form.mode === "match" ? " is-match-mode" : ""}`}>
       <header className="site-header">
         <div className="header-inner">
           <div className="brand">
@@ -517,7 +551,7 @@ function App() {
             <div>
               <strong>Mölkky Tulos</strong>
               <small>
-                全国モルックカレンダー モルック画像ジェネレーター
+                モルック画像ジェネレーター
               </small>
             </div>
           </div>
@@ -577,8 +611,8 @@ function App() {
       <main className="workspace">
         <div className="intro">
           <div>
-            <h1 className="title is-3">モルックの結果を画像にしよう！</h1>
-            <p>大会や勝負の記録を1枚に // シェアできる画像を作成する無料ツール</p>
+            <h1 className="title is-3">モルックの記録を画像にしよう</h1>
+            <small className="is-size-7">大会や勝負を1枚に // シェアできる画像を作成</small>
           </div>
           <span className="intro-note">
             入力内容はこのブラウザーに保存されます
@@ -588,7 +622,7 @@ function App() {
           <section className="preview-column" aria-label="プレビュー">
             <div className="preview-heading">
               <h2 className="title is-5">
-                <LaIcon icon={lasImage} /> Preview
+                <LaIcon icon={lasImage} /> Preview｜{form.mode === "match" ? "試合画像" : "大会画像"}
               </h2>
               <button
                 className="button is-light is-small preview-popup-button"
@@ -605,7 +639,7 @@ function App() {
                   ref={canvasRef}
                   width={1080}
                   height={1350}
-                  aria-label="大会結果画像のプレビュー"
+                  aria-label={`${form.mode === "match" ? "試合" : "大会結果"}画像のプレビュー`}
                 />
               </div>
               <button
@@ -615,7 +649,7 @@ function App() {
                 disabled={!ready}
                 aria-label="画像プレビューを開く"
               >
-                <LaIcon icon={lasImage} />
+                <LaIcon icon={lasExpand} />
                 <span>プレビュー</span>
               </button>
               {(!assets ||
@@ -649,12 +683,55 @@ function App() {
             </div>
             {message && (
               <div className="status-message" role="status">
-                {message}
+                <span>{message}</span>
+                <button
+                  type="button"
+                  className="delete is-small"
+                  aria-label="メッセージを閉じる"
+                  onClick={() => setMessage("")}
+                />
               </div>
             )}
           </section>
 
           <div className="form-column">
+            <section className="editor-card mode-card">
+              <div className="card-heading">
+                <span className="step-number">
+                  <LaIcon icon={lasImage} />
+                </span>
+                <h2 className="title is-5">Mode</h2>
+              </div>
+              <div className="field has-addons mode-buttons" role="group" aria-label="画像モード">
+                <p className="control">
+                  <button
+                    className={`button mode-button${form.mode === "tournament" ? " is-primary" : ""}`}
+                    type="button"
+                    aria-pressed={form.mode === "tournament"}
+                    onClick={() =>
+                      setForm((current) => ({ ...current, mode: "tournament" }))
+                    }
+                  >
+                    <span className="icon is-small"><LaIcon icon={lasTrophy} /></span>
+                    <span>大会画像</span>
+                  </button>
+                </p>
+                <p className="control">
+                  <button
+                    className={`button mode-button${form.mode === "match" ? " is-primary" : ""}`}
+                    type="button"
+                    aria-pressed={form.mode === "match"}
+                    onClick={() =>
+                      setForm((current) => ({ ...current, mode: "match" }))
+                    }
+                  >
+                    <span className="icon is-small"><LaIcon icon={lasFire} /></span>
+                    <span>試合画像</span>
+                  </button>
+                </p>
+              </div>
+            </section>
+
             <section className="editor-card">
               <div className="card-heading">
                 <span className="step-number">
@@ -812,18 +889,20 @@ function App() {
                   className="slider"
                   type="range"
                   min={INFO_WIDTH_MIN}
-                  max={INFO_WIDTH_MAX}
+                  max={form.mode === "match" ? MATCH_INFO_WIDTH_MAX : INFO_WIDTH_MAX}
                   step="1"
-                  value={form.infoWidth}
+                  value={form.mode === "match" ? form.matchInfoWidth : form.infoWidth}
                   onChange={(e) =>
                     setForm((current) => ({
                       ...current,
-                      infoWidth: Number(e.target.value),
+                      ...(current.mode === "match"
+                        ? { matchInfoWidth: Number(e.target.value) }
+                        : { infoWidth: Number(e.target.value) }),
                     }))
                   }
                 />
                 <span className="width-hint">
-                  {form.infoWidth} px（残りは順位欄）
+                  {form.mode === "match" ? form.matchInfoWidth : form.infoWidth} px{form.mode === "tournament" ? "（残りは順位欄）" : ""}
                 </span>
               </Field>
               <div className="fields-grid">
@@ -899,6 +978,7 @@ function App() {
               </div>
             </section>
 
+            {form.mode === "tournament" ? (
             <section className="editor-card">
               <div className="card-heading">
                 <span className="step-number">
@@ -1079,6 +1159,156 @@ function App() {
                 <LaIcon icon={lasPlus} /> 順位を追加
               </button>
             </section>
+            ) : (
+              <>
+                <section className="editor-card">
+                  <div className="card-heading">
+                    <span className="step-number">
+                      <LaIcon icon={lasFire} />
+                    </span>
+                    <h2 className="title is-5">Game</h2>
+                  </div>
+                  <Field label="試合の種類">
+                    <span className="select is-fullwidth">
+                      <select
+                        value={form.gameType}
+                        onChange={(event) => updateField("gameType", event.target.value)}
+                      >
+                        <option value="決勝">決勝</option>
+                        <option value="準決勝">準決勝</option>
+                        <option value="準々決勝">準々決勝</option>
+                        <option value="その他">その他（自由入力）</option>
+                        <option value="ベストX">ベストX</option>
+                      </select>
+                    </span>
+                  </Field>
+                  {form.gameType === "その他" && (
+                    <>
+                      <Field label="試合名">
+                        <input
+                          className="input"
+                          value={form.gameTypeOther}
+                          onChange={(event) => updateField("gameTypeOther", event.target.value)}
+                          placeholder="例：順位決定戦"
+                        />
+                      </Field>
+                      <Field label="サブタイトル">
+                        <input
+                          className="input"
+                          value={form.gameTypeSubtitle}
+                          onChange={(event) => updateField("gameTypeSubtitle", event.target.value)}
+                          placeholder="MATCH"
+                        />
+                      </Field>
+                    </>
+                  )}
+                  {form.gameType === "ベストX" && (
+                    <Field label="ベストの数字">
+                      <input
+                        className="input"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={form.gameTypeBestOf}
+                        onChange={(event) => updateField("gameTypeBestOf", event.target.value)}
+                        placeholder="例：8"
+                      />
+                    </Field>
+                  )}
+                </section>
+
+                <section className="editor-card">
+                  <div className="card-heading">
+                    <span className="step-number">
+                      <LaIcon icon={lasTrophy} />
+                    </span>
+                    <h2 className="title is-5">Player</h2>
+                  </div>
+                  <p className="card-description">
+                    2件の場合は対戦形式、3件以上の場合は選手ごとの一覧で表示します。
+                  </p>
+                  <div className="rank-list">
+                    {form.players.map((player, index) => (
+                      <div className="rank-editor" key={player.id}>
+                        <div className="rank-top">
+                          <strong>選手 {index + 1}</strong>
+                          <button
+                            className="button is-ghost is-small"
+                            type="button"
+                            disabled={form.players.length === 1}
+                            onClick={() => removePlayer(player.id)}
+                          >
+                            <LaIcon icon={lasTrash} /> 削除
+                          </button>
+                        </div>
+                        <div className="fields-grid player-fields-grid">
+                          <Field label="選手名">
+                            <input
+                              className="input"
+                              value={player.name}
+                              onChange={(event) =>
+                                updatePlayer(player.id, { name: event.target.value })
+                              }
+                              placeholder="選手名・チーム名"
+                            />
+                          </Field>
+                          <Field label="セット数">
+                            <input
+                              className="input"
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={player.sets}
+                              onChange={(event) =>
+                                updatePlayer(player.id, { sets: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <Field label="勝敗（任意）">
+                            <span className="select is-fullwidth">
+                              <select
+                                value={player.outcome}
+                                onChange={(event) => {
+                                  const outcome = event.target.value;
+                                  updatePlayer(player.id, {
+                                    outcome:
+                                      outcome === "WIN" || outcome === "Lose" || outcome === "DRAW"
+                                        ? outcome
+                                        : "",
+                                  });
+                                }}
+                              >
+                                <option value="">表示しない</option>
+                                <option value="WIN">WIN</option>
+                                <option value="Lose">LOSE</option>
+                                <option value="DRAW">DRAW</option>
+                              </select>
+                            </span>
+                          </Field>
+                          <Field label="サブ入力欄（任意）">
+                            <input
+                              className="input"
+                              value={player.details}
+                              onChange={(event) =>
+                                updatePlayer(player.id, { details: event.target.value })
+                              }
+                              placeholder="所属・地域・チームメンバーなど"
+                            />
+                          </Field>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    className="button is-light add-rank"
+                    type="button"
+                    onClick={addPlayer}
+                  >
+                    <LaIcon icon={lasPlus} /> Playerを追加
+                  </button>
+                </section>
+              </>
+            )}
 
             <section className="editor-card">
               <div className="card-heading">
@@ -1125,7 +1355,7 @@ function App() {
       >
         <div className="modal-preview-heading">
           <h2 id="modal-preview-title" className="title is-5">
-            <LaIcon icon={lasImage} /> 画像プレビュー
+            <LaIcon icon={lasImage} /> Preview｜{form.mode === "match" ? "試合画像" : "大会画像"}
           </h2>
           <button
             className="button is-light"
@@ -1140,7 +1370,7 @@ function App() {
           ref={modalCanvasRef}
           width={1080}
           height={1350}
-          aria-label="拡大された大会結果画像"
+          aria-label={`拡大された${form.mode === "match" ? "試合" : "大会結果"}画像`}
         />
       </dialog>
       <footer className="site-footer">

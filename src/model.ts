@@ -12,8 +12,18 @@ export type Rank = {
   showArea: boolean;
 };
 
+export type Player = {
+  id: string;
+  name: string;
+  sets: string;
+  outcome: "" | "WIN" | "Lose" | "DRAW";
+  details: string;
+};
+
 export type FormData = {
+  mode: "tournament" | "match";
   infoWidth: number;
+  matchInfoWidth: number;
   photoHeight: number;
   background: string;
   title: string;
@@ -26,15 +36,37 @@ export type FormData = {
   comment: string;
   author: string;
   ranks: Rank[];
+  gameType: string;
+  gameTypeOther: string;
+  gameTypeSubtitle: string;
+  gameTypeBestOf: string;
+  players: Player[];
 };
 
 export const INFO_WIDTH_MIN = 280;
 export const INFO_WIDTH_MAX = 520;
 export const INFO_WIDTH_DEFAULT = 400;
+export const MATCH_INFO_WIDTH_DEFAULT = 520;
+export const MATCH_INFO_WIDTH_MAX = 760;
 export const PHOTO_HEIGHT_MIN = 500;
 export const PHOTO_HEIGHT_MAX = 650;
 export const PHOTO_HEIGHT_DEFAULT = 607.5;
 export const DEFAULT_BACKGROUND = "filmgrain.png";
+
+export function downloadFilename(title: string, date: Date): string {
+  const safeTitle = title.trim().replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, "_");
+  const timestamp = [
+    String(date.getFullYear()).padStart(4, "0"),
+    ...[
+      date.getMonth() + 1,
+      date.getDate(),
+      date.getHours(),
+      date.getMinutes(),
+      date.getSeconds(),
+    ].map((value) => String(value).padStart(2, "0")),
+  ].join("");
+  return `tulos_${safeTitle}_${timestamp}.png`;
+}
 
 export function newRank(rank: number): Rank {
   return {
@@ -54,9 +86,23 @@ export function newRank(rank: number): Rank {
   };
 }
 
+export function newPlayer(): Player {
+  return {
+    id: Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) =>
+      value.toString(16).padStart(8, "0"),
+    ).join(""),
+    name: "",
+    sets: "",
+    outcome: "",
+    details: "",
+  };
+}
+
 export function initialForm(): FormData {
   return {
+    mode: "tournament",
     infoWidth: INFO_WIDTH_DEFAULT,
+    matchInfoWidth: MATCH_INFO_WIDTH_DEFAULT,
     photoHeight: PHOTO_HEIGHT_DEFAULT,
     background: DEFAULT_BACKGROUND,
     title: "モルック大会",
@@ -69,6 +115,11 @@ export function initialForm(): FormData {
     comment: "",
     author: "",
     ranks: [newRank(1), newRank(2), newRank(3)],
+    gameType: "決勝",
+    gameTypeOther: "",
+    gameTypeSubtitle: "",
+    gameTypeBestOf: "",
+    players: [newPlayer(), newPlayer()],
   };
 }
 
@@ -83,12 +134,29 @@ type SavedRank = Omit<Rank, "customRank" | "highlighted"> & {
 
 type SavedForm = Omit<
   FormData,
-  "ranks" | "infoWidth" | "photoHeight" | "background"
+  | "ranks"
+  | "infoWidth"
+  | "matchInfoWidth"
+  | "photoHeight"
+  | "background"
+  | "mode"
+  | "gameType"
+  | "gameTypeOther"
+  | "gameTypeSubtitle"
+  | "gameTypeBestOf"
+  | "players"
 > & {
   ranks: SavedRank[];
   infoWidth?: number;
+  matchInfoWidth?: number;
   photoHeight?: number;
   background?: string;
+  mode?: "tournament" | "match";
+  gameType?: string;
+  gameTypeOther?: string;
+  gameTypeSubtitle?: string;
+  gameTypeBestOf?: string;
+  players?: Player[];
 };
 
 function isSavedForm(value: unknown): value is SavedForm {
@@ -111,6 +179,11 @@ function isSavedForm(value: unknown): value is SavedForm {
         Number.isInteger(value.infoWidth) &&
         value.infoWidth >= INFO_WIDTH_MIN &&
         value.infoWidth <= INFO_WIDTH_MAX)) &&
+    (value.matchInfoWidth === undefined ||
+      (typeof value.matchInfoWidth === "number" &&
+        Number.isInteger(value.matchInfoWidth) &&
+        value.matchInfoWidth >= INFO_WIDTH_MIN &&
+        value.matchInfoWidth <= MATCH_INFO_WIDTH_MAX)) &&
     (value.photoHeight === undefined ||
       (typeof value.photoHeight === "number" &&
         Number.isFinite(value.photoHeight) &&
@@ -118,6 +191,30 @@ function isSavedForm(value: unknown): value is SavedForm {
         value.photoHeight <= PHOTO_HEIGHT_MAX)) &&
     (value.background === undefined ||
       (typeof value.background === "string" && value.background.length > 0)) &&
+    (value.mode === undefined ||
+      value.mode === "tournament" ||
+      value.mode === "match") &&
+    (value.gameType === undefined || typeof value.gameType === "string") &&
+    (value.gameTypeOther === undefined ||
+      typeof value.gameTypeOther === "string") &&
+    (value.gameTypeSubtitle === undefined ||
+      typeof value.gameTypeSubtitle === "string") &&
+    (value.gameTypeBestOf === undefined ||
+      typeof value.gameTypeBestOf === "string") &&
+    (value.players === undefined ||
+      (Array.isArray(value.players) &&
+        value.players.length > 0 &&
+        value.players.every(
+          (player: unknown) =>
+            isRecord(player) &&
+            ["id", "name", "sets", "details"].every(
+              (field) => typeof player[field] === "string",
+            ) &&
+            (player.outcome === "" ||
+              player.outcome === "WIN" ||
+              player.outcome === "Lose" ||
+              player.outcome === "DRAW"),
+        ))) &&
     Array.isArray(value.ranks) &&
     value.ranks.every(
       (rank: unknown) =>
@@ -145,9 +242,16 @@ export function parseFormData(value: unknown): FormData | null {
   if (!isSavedForm(value)) return null;
   return {
     ...value,
+    mode: value.mode ?? "tournament",
     infoWidth: value.infoWidth ?? INFO_WIDTH_DEFAULT,
+    matchInfoWidth: value.matchInfoWidth ?? MATCH_INFO_WIDTH_DEFAULT,
     photoHeight: value.photoHeight ?? PHOTO_HEIGHT_DEFAULT,
     background: value.background ?? DEFAULT_BACKGROUND,
+    gameType: value.gameType ?? "決勝",
+    gameTypeOther: value.gameTypeOther ?? "",
+    gameTypeSubtitle: value.gameTypeSubtitle ?? "",
+    gameTypeBestOf: value.gameTypeBestOf ?? "",
+    players: value.players ?? [newPlayer(), newPlayer()],
     ranks: value.ranks.map((rank) => ({
       ...rank,
       customRank: rank.customRank ?? null,
