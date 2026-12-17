@@ -25,6 +25,7 @@ export type FormData = {
   infoWidth: number;
   matchInfoWidth: number;
   photoHeight: number;
+  logoScale: number;
   background: string;
   title: string;
   series: string;
@@ -33,13 +34,14 @@ export type FormData = {
   location: string;
   eventType: string;
   participants: string;
-  comment: string;
+  comment: string ;
   author: string;
   ranks: Rank[];
   gameType: string;
   gameTypeOther: string;
   gameTypeSubtitle: string;
   gameTypeBestOf: string;
+  victoryCondition: string;
   players: Player[];
 };
 
@@ -80,7 +82,7 @@ export function newRank(rank: number): Rank {
     points: "",
     affiliation: "",
     area: "",
-    showPoints: true,
+    showPoints: false,
     showAffiliation: false,
     showArea: false,
   };
@@ -98,28 +100,43 @@ export function newPlayer(): Player {
   };
 }
 
+function defaultPlayers(): Player[] {
+  return [1, 2].map((number) => ({
+    ...newPlayer(),
+    name: `選手名${number}`,
+    sets: "1",
+    outcome: "WIN",
+  }));
+}
+
 export function initialForm(): FormData {
   return {
     mode: "tournament",
     infoWidth: INFO_WIDTH_DEFAULT,
     matchInfoWidth: MATCH_INFO_WIDTH_DEFAULT,
     photoHeight: PHOTO_HEIGHT_DEFAULT,
+    logoScale: 100,
     background: DEFAULT_BACKGROUND,
     title: "モルック大会",
     series: "",
     organizer: "",
     date: "",
     location: "",
-    eventType: "個人戦",
+    eventType: "",
     participants: "",
     comment: "",
     author: "",
-    ranks: [newRank(1), newRank(2), newRank(3)],
+    ranks: [1, 2, 3, 4].map((rank) => ({
+      ...newRank(rank),
+      names: `${ordinal(rank)} Player`,
+      highlighted: rank === 1,
+    })),
     gameType: "決勝",
-    gameTypeOther: "",
-    gameTypeSubtitle: "",
+    gameTypeOther: "試合",
+    gameTypeSubtitle: "MATCH",
     gameTypeBestOf: "",
-    players: [newPlayer(), newPlayer()],
+    victoryCondition: "",
+    players: defaultPlayers(),
   };
 }
 
@@ -138,24 +155,28 @@ type SavedForm = Omit<
   | "infoWidth"
   | "matchInfoWidth"
   | "photoHeight"
+  | "logoScale"
   | "background"
   | "mode"
   | "gameType"
   | "gameTypeOther"
   | "gameTypeSubtitle"
   | "gameTypeBestOf"
+  | "victoryCondition"
   | "players"
 > & {
   ranks: SavedRank[];
   infoWidth?: number;
   matchInfoWidth?: number;
   photoHeight?: number;
+  logoScale?: number;
   background?: string;
   mode?: "tournament" | "match";
   gameType?: string;
   gameTypeOther?: string;
   gameTypeSubtitle?: string;
   gameTypeBestOf?: string;
+  victoryCondition?: string;
   players?: Player[];
 };
 
@@ -189,6 +210,11 @@ function isSavedForm(value: unknown): value is SavedForm {
         Number.isFinite(value.photoHeight) &&
         value.photoHeight >= PHOTO_HEIGHT_MIN &&
         value.photoHeight <= PHOTO_HEIGHT_MAX)) &&
+    (value.logoScale === undefined ||
+      (typeof value.logoScale === "number" &&
+        Number.isInteger(value.logoScale) &&
+        value.logoScale >= 50 &&
+        value.logoScale <= 200)) &&
     (value.background === undefined ||
       (typeof value.background === "string" && value.background.length > 0)) &&
     (value.mode === undefined ||
@@ -201,6 +227,8 @@ function isSavedForm(value: unknown): value is SavedForm {
       typeof value.gameTypeSubtitle === "string") &&
     (value.gameTypeBestOf === undefined ||
       typeof value.gameTypeBestOf === "string") &&
+    (value.victoryCondition === undefined ||
+      typeof value.victoryCondition === "string") &&
     (value.players === undefined ||
       (Array.isArray(value.players) &&
         value.players.length > 0 &&
@@ -246,12 +274,14 @@ export function parseFormData(value: unknown): FormData | null {
     infoWidth: value.infoWidth ?? INFO_WIDTH_DEFAULT,
     matchInfoWidth: value.matchInfoWidth ?? MATCH_INFO_WIDTH_DEFAULT,
     photoHeight: value.photoHeight ?? PHOTO_HEIGHT_DEFAULT,
+    logoScale: value.logoScale ?? 100,
     background: value.background ?? DEFAULT_BACKGROUND,
     gameType: value.gameType ?? "決勝",
-    gameTypeOther: value.gameTypeOther ?? "",
-    gameTypeSubtitle: value.gameTypeSubtitle ?? "",
+    gameTypeOther: value.gameTypeOther ?? "試合",
+    gameTypeSubtitle: value.gameTypeSubtitle ?? "MATCH",
     gameTypeBestOf: value.gameTypeBestOf ?? "",
-    players: value.players ?? [newPlayer(), newPlayer()],
+    victoryCondition: value.victoryCondition ?? "",
+    players: value.players ?? defaultPlayers(),
     ranks: value.ranks.map((rank) => ({
       ...rank,
       customRank: rank.customRank ?? null,

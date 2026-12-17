@@ -351,6 +351,13 @@ function drawInfo(
     return sum + row.size * 1.3 + row.gap;
   }, 0);
   const scale = Math.min(1, maxHeight / Math.max(totalHeight, 1));
+  if (commentRange) {
+    const commentY = rowY[commentRange.start] ?? 0;
+    const offset = maxHeight / scale - totalHeight;
+    for (let index = commentRange.start; index < rowY.length; index++) {
+      rowY[index] = (rowY[index] ?? commentY) + offset;
+    }
+  }
   const quoteSize = 36;
   ctx.save();
   ctx.translate(27, startY);
@@ -386,7 +393,7 @@ function drawInfo(
 function drawGameType(ctx: CanvasRenderingContext2D, form: FormData, y: number) {
   const gameType =
     form.gameType === "その他"
-      ? form.gameTypeOther.trim()
+      ? form.gameTypeOther
       : form.gameType === "ベストX"
         ? `ベスト${form.gameTypeBestOf.trim() || "X"}`
         : form.gameType;
@@ -394,11 +401,12 @@ function drawGameType(ctx: CanvasRenderingContext2D, form: FormData, y: number) 
     決勝: "FINAL",
     準決勝: "SEMI-FINAL",
     準々決勝: "QUARTER-FINAL",
+    練習試合: "PRACTICE MATCH",
     "ベストX": form.gameTypeBestOf.trim()
       ? `BEST ${form.gameTypeBestOf.trim()}`
       : "BEST",
   };
-  const title = gameType || "試合";
+  const title = gameType;
   const maxWidth = 1026 - form.matchInfoWidth;
   const x = 27 + form.matchInfoWidth;
   setFont(ctx, 78, "Noto Sans JP", 700);
@@ -410,13 +418,36 @@ function drawGameType(ctx: CanvasRenderingContext2D, form: FormData, y: number) 
   ctx.textAlign = "left";
   setFont(ctx, titleSize, "Noto Sans JP", 700);
   ctx.fillText(title, x, y, maxWidth);
-  setFont(ctx, 20, "Chakra Petch", 400);
+  setFont(ctx, 20, "Noto Sans JP", 400);
   const subtitle =
     form.gameType === "その他"
-      ? form.gameTypeSubtitle.trim() || "MATCH"
+      ? form.gameTypeSubtitle
       : englishLabel[form.gameType] ?? "MATCH";
-  ctx.fillText(subtitle, x, y + 88, maxWidth);
+  const subtitleWithCondition = [subtitle, form.victoryCondition.trim()]
+    .filter(Boolean)
+    .join(" | ");
+  let size = 20;
+  let lines = linesFor(ctx, subtitleWithCondition, maxWidth, true);
+  if (lines.length > 2 || lines.some((line) => ctx.measureText(line).width > maxWidth)) {
+    let low = 0;
+    let high = size;
+    for (let i = 0; i < 30; i++) {
+      const candidate = (low + high) / 2;
+      setFont(ctx, candidate, "Noto Sans JP", 400);
+      const candidateLines = linesFor(ctx, subtitleWithCondition, maxWidth, true);
+      if (candidateLines.length <= 2 && candidateLines.every((line) => ctx.measureText(line).width <= maxWidth)) {
+        low = candidate;
+      } else {
+        high = candidate;
+      }
+    }
+    size = low;
+    setFont(ctx, size, "Noto Sans JP", 400);
+    lines = linesFor(ctx, subtitleWithCondition, maxWidth, true);
+  }
+  lines.forEach((line, index) => ctx.fillText(line, x, y + 88 + index * size * 1.2, maxWidth));
   ctx.restore();
+  return 88 + (lines.length - 1) * size * 1.2 + size;
 }
 
 function drawFitText(
@@ -433,15 +464,25 @@ function drawFitText(
 ) {
   if (!text.trim()) return;
   const line = text.replaceAll("\n", " ");
-  setFont(ctx, size, family, 700);
-  const textWidth = ctx.measureText(line).width;
-  const fittedSize =
-    textWidth > width ? Math.max(minSize, size * (width / textWidth)) : size;
+  const fittedSize = fitTextSize(ctx, line, width, size, minSize, family);
   setFont(ctx, fittedSize, family, 700);
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
   drawCenteredText(ctx, line, x, centerY, width);
+}
+
+function fitTextSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  width: number,
+  size: number,
+  minSize: number,
+  family: string,
+) {
+  setFont(ctx, size, family, 700);
+  const textWidth = ctx.measureText(text.replaceAll("\n", " ")).width;
+  return textWidth > width ? Math.max(minSize, size * width / textWidth) : size;
 }
 
 function drawMatchPlayers(
@@ -461,15 +502,16 @@ function drawMatchPlayers(
         return ctx.measureText(text.replaceAll("\n", " ")).width;
       };
       const nameWidth = (player: Player) =>
-        Math.max(measure(player.name, 58, "Noto Sans JP"), 1);
+        Math.max(measure(player.name, 64, "Noto Sans JP"), 1);
       const scoreWidth = (player: Player) =>
         Math.max(
           measure(player.sets, 122, "Chakra Petch"),
           measure(player.outcome, 20, "Chakra Petch"),
           60,
         );
-      const gap = 16;
-      const availableWidth = 1026 - gap * 3;
+      const gap = 32;
+      const scoreGap = 40;
+      const availableWidth = 1026 - gap * 2 - scoreGap;
       const leftScoreWidth = Math.min(scoreWidth(left), availableWidth / 4);
       const rightScoreWidth = Math.min(scoreWidth(right), availableWidth / 4);
       const availableNames = availableWidth - leftScoreWidth - rightScoreWidth;
@@ -484,19 +526,29 @@ function drawMatchPlayers(
         naturalNames <= availableNames
           ? rightNaturalWidth
           : availableNames - leftWidth;
-      const contentWidth = leftWidth + rightWidth + leftScoreWidth + rightScoreWidth + gap * 3;
+      const contentWidth = leftWidth + rightWidth + leftScoreWidth + rightScoreWidth + gap * 2 + scoreGap;
       const leftX = (1080 - contentWidth) / 2;
       const leftScoreX = leftX + leftWidth + gap + leftScoreWidth / 2;
-      const rightScoreX = leftScoreX + leftScoreWidth / 2 + gap + rightScoreWidth / 2;
+      const rightScoreX = leftScoreX + leftScoreWidth / 2 + scoreGap + rightScoreWidth / 2;
       const rightX = rightScoreX + rightScoreWidth / 2 + gap;
-      drawFitText(ctx, left.name, leftX, y + 44, leftWidth, 58, 1, "left", winnerColor(left));
-      drawFitText(ctx, left.details, leftX + leftWidth, y + 91, leftX + leftWidth - 27, 19, 1, "right");
+      const nameCenter = (player: Player, detailsWidth: number) => {
+        if (!player.details.trim() || !player.name.trim()) return 53;
+        const detailSize = fitTextSize(ctx, player.details, detailsWidth, 19, 1, "Noto Sans JP");
+        return 53 - (detailSize + 8) / 2;
+      };
+      const detailsCenter = (player: Player, width: number) => {
+        if (!player.name.trim()) return 53;
+        const nameSize = fitTextSize(ctx, player.name, width, 64, 1, "Noto Sans JP");
+        return 53 + (nameSize + 8) / 2;
+      };
+      drawFitText(ctx, left.name, leftX, y + nameCenter(left, leftX + leftWidth - 27), leftWidth, 64, 1, "left", winnerColor(left));
+      drawFitText(ctx, left.details, leftX + leftWidth, y + detailsCenter(left, leftWidth), leftX + leftWidth - 27, 19, 1, "right");
       drawFitText(ctx, left.sets, leftScoreX, y + 53, leftScoreWidth, 122, 1, "center", winnerColor(left), "Chakra Petch");
       drawFitText(ctx, left.outcome.toUpperCase(), leftScoreX, y + 120, leftScoreWidth, 20, 1, "center", winnerColor(left), "Chakra Petch");
       drawFitText(ctx, right.sets, rightScoreX, y + 53, rightScoreWidth, 122, 1, "center", winnerColor(right), "Chakra Petch");
       drawFitText(ctx, right.outcome.toUpperCase(), rightScoreX, y + 120, rightScoreWidth, 20, 1, "center", winnerColor(right), "Chakra Petch");
-      drawFitText(ctx, right.name, rightX, y + 44, rightWidth, 58, 1, "left", winnerColor(right));
-      drawFitText(ctx, right.details, rightX, y + 91, 1053 - rightX, 19, 1);
+      drawFitText(ctx, right.name, rightX, y + nameCenter(right, 1053 - rightX), rightWidth, 64, 1, "left", winnerColor(right));
+      drawFitText(ctx, right.details, rightX, y + detailsCenter(right, rightWidth), 1053 - rightX, 19, 1);
     }
   } else {
     const rowHeight = 76;
@@ -543,8 +595,8 @@ function matchPlayerBounds(players: Player[]): { top: number; bottom: number } {
   };
   players.forEach((player, index) => {
     if (players.length === 2) {
-      include(player.name, 44, 58);
-      include(player.details, 91, 19);
+      include(player.name, player.details.trim() ? 39.5 : 53, 64);
+      include(player.details, player.name.trim() ? 89 : 53, 19);
       include(player.sets, 53, 122);
       include(player.outcome, 120, 20);
     } else {
@@ -558,30 +610,32 @@ function matchPlayerBounds(players: Player[]): { top: number; bottom: number } {
   return Number.isFinite(top) ? { top, bottom } : { top: 0, bottom: 0 };
 }
 
-function drawMatchComment(
+function drawBottomComment(
   ctx: CanvasRenderingContext2D,
   assets: Assets,
   form: FormData,
-  startY: number,
+  topLimit: number,
 ) {
   if (!form.comment.trim()) return 0;
   const width = 1014;
-  const maxHeight = 1325 - startY;
+  const maxHeight = 1300 - topLimit;
   let size = 29;
   let lines: string[] = [];
   let lineHeight = 0;
   let authorSize = 18;
+  let height = 0;
   for (let attempt = 0; attempt < 30; attempt++) {
     setFont(ctx, size, "Noto Serif JP", 700);
     lines = linesFor(ctx, form.comment, width, true);
     lineHeight = size * 1.3 + 8 * (size / 29);
     authorSize = 18 * (size / 29);
-    const height =
+    height =
       Math.max(lines.length * lineHeight, (lines.length - 1) * lineHeight + 36 * (size / 29)) +
       (form.author.trim() ? authorSize * 1.5 : 0);
     if (height <= maxHeight) break;
     size *= Math.max(0.25, (maxHeight / height) * 0.95);
   }
+  const startY = 1300 - height;
   const quoteSize = 36 * (size / 29);
   ctx.save();
   ctx.textBaseline = "top";
@@ -605,13 +659,14 @@ function drawMatchComment(
     ctx.fillText(`── ${form.author}`, 1053, startY + lines.length * lineHeight, 1026);
   }
   ctx.restore();
-  return quoteSize;
+  return startY - quoteSize;
 }
 
-type DisplayRank = Rank & { place: number };
+type DisplayRank = Rank & { place: number | null; label: string; key: string };
 type RankLayout = {
   rank: DisplayRank;
   size: number;
+  labelWidth: number;
   nameSize: number;
   names: string[];
   nameWidth: number;
@@ -626,11 +681,19 @@ function rankLayout(
   ctx: CanvasRenderingContext2D,
   rank: DisplayRank,
   width: number,
+  spacious = false,
+  singlePlace = false,
+  stacked = false,
 ): RankLayout {
   const size =
-    rank.place === 1 ? 70 : rank.place === 2 ? 52 : rank.place <= 4 ? 32 : 26;
+    rank.place === 1 || singlePlace ? 70 : rank.place === 2 || spacious ? 52 : rank.place !== null && rank.place <= 4 ? 32 : 26;
   const names = rank.names.split("\n").filter((name) => name.trim());
-  const nameWidth = width - 122;
+  const labelSize = size === 70 ? 53 : size === 52 ? 38 : size;
+  setFont(ctx, labelSize, rank.place === null ? "Noto Sans JP" : "Chakra Petch", 700, rank.place !== null);
+  const labelWidth = rank.place === null
+    ? Math.max(100, Math.min(width * 0.45, ctx.measureText(rank.label).width))
+    : 100;
+  const nameWidth = stacked ? width : width - labelWidth - 22;
   setFont(ctx, size, "Noto Sans JP", 700);
   const widestName = Math.max(
     0,
@@ -646,7 +709,7 @@ function rankLayout(
   ]
     .filter((value) => value.trim())
     .join(" / ");
-  const extra = detail ? linesFor(ctx, detail, width - 122) : [];
+  const extra = detail ? linesFor(ctx, detail, nameWidth) : [];
   const namesHeight =
     nameSize * 1.2 * names.length + NAME_GAP * Math.max(0, names.length - 1);
   const height =
@@ -654,6 +717,7 @@ function rankLayout(
   return {
     rank,
     size,
+    labelWidth,
     nameSize,
     names,
     nameWidth,
@@ -687,24 +751,30 @@ function drawRank(
   y: number,
   showPlace: boolean,
 ) {
-  const { rank, size, nameSize, names, nameWidth, namesHeight, extra } = item;
+  const { rank, size, labelWidth, nameSize, names, nameWidth, namesHeight, extra } = item;
   ctx.fillStyle = rank.highlighted ? "#cffe00" : "#fffaf3";
   ctx.textBaseline = "alphabetic";
   if (showPlace) {
     setFont(
       ctx,
-      rank.place === 1 ? 53 : rank.place === 2 ? 38 : size,
-      "Chakra Petch",
+      size === 70 ? 53 : size === 52 ? 38 : size,
+      rank.place === null ? "Noto Sans JP" : "Chakra Petch",
       700,
-      true,
+      rank.place !== null,
     );
+    if (rank.place === null) {
+      const labelWidthAtSize = ctx.measureText(rank.label).width;
+      if (labelWidthAtSize > labelWidth) {
+        setFont(ctx, (size === 70 ? 53 : size === 52 ? 38 : size) * labelWidth / labelWidthAtSize, "Noto Sans JP", 700);
+      }
+    }
     ctx.textAlign = "right";
     drawCenteredText(
       ctx,
-      ordinal(rank.place),
-      x + 100,
+      rank.label,
+      x + labelWidth,
       y + nameSize * 0.6,
-      100,
+      labelWidth,
     );
   }
   ctx.textAlign = "left";
@@ -713,7 +783,7 @@ function drawRank(
     drawCenteredText(
       ctx,
       name,
-      x + 122,
+      x + labelWidth + 22,
       y + (index + 0.5) * nameSize * 1.2 + index * NAME_GAP,
       nameWidth,
     );
@@ -721,56 +791,72 @@ function drawRank(
   ctx.textBaseline = "top";
   setFont(ctx, 19, "Noto Sans JP", 500);
   extra.forEach((line, index) =>
-    ctx.fillText(line, x + 122, y + namesHeight + index * 24),
+    ctx.fillText(line, x + labelWidth + 22, y + namesHeight + index * 24),
   );
+}
+
+function displayedRanks(ranks: Rank[]): DisplayRank[] {
+  return ranks
+    .flatMap((rank) => {
+      const place = rankNumber(rank);
+      const customLabel = rank.customRank?.trim() ?? "";
+      if (!rank.names.trim() || (place === null && !customLabel)) return [];
+      return [{
+        ...rank,
+        place,
+        label: place === null ? customLabel : ordinal(place),
+        key: place === null ? `text:${customLabel}` : `number:${place}`,
+      }];
+    })
+    .sort((a, b) => a.place === null ? (b.place === null ? 0 : 1) : b.place === null ? -1 : a.place - b.place);
 }
 
 function drawRanks(
   ctx: CanvasRenderingContext2D,
-  ranks: Rank[],
+  populated: DisplayRank[],
   infoWidth: number,
   startY: number,
   maxHeight: number,
 ) {
   const rankX = 27 + infoWidth + 28;
   const rankWidth = 1035 - rankX;
-  const populated: DisplayRank[] = ranks
-    .flatMap((rank) => {
-      const place = rankNumber(rank);
-      return place !== null && rank.names.trim() ? [{ ...rank, place }] : [];
-    })
-    .sort((a, b) => a.place - b.place);
-  const high = populated
-    .filter((rank) => rank.place < 9)
-    .map((rank) => rankLayout(ctx, rank, rankWidth));
-  const low = populated.filter((rank) => rank.place >= 9);
+  const highRanks = populated.filter((rank) => rank.place !== null && rank.place < 9);
+  const low = populated.filter((rank) => rank.place === null || rank.place >= 9);
+  const singlePlace = new Set(populated.map((rank) => rank.key)).size === 1;
   const twoColumns =
     low.length > 1 &&
     new Set(low.map((rank) => rank.place)).size === low.length &&
     low.every(
       (rank) =>
+        rank.place !== null &&
         rank.names.trim().split("\n").length === 1 &&
         !(rank.showPoints && rank.points.trim()) &&
         !(rank.showAffiliation && rank.affiliation.trim()) &&
         !(rank.showArea && rank.area.trim()),
     );
-  const lowItems = low.map((rank) =>
-    rankLayout(ctx, rank, twoColumns ? rankWidth / 2 : rankWidth),
-  );
-  const split = Math.ceil(lowItems.length / 2);
-  const left = twoColumns ? lowItems.slice(0, split) : lowItems;
-  const right = twoColumns ? lowItems.slice(split) : [];
   const sum = (items: RankLayout[]) =>
     items.reduce((height, item) => height + item.height, 0);
-  const totalHeight = sum(high) + Math.max(sum(left), sum(right));
+  const layout = (spacious: boolean) => {
+    const high = highRanks.map((rank) => rankLayout(ctx, rank, rankWidth, spacious, singlePlace));
+    const lowItems = low.map((rank) =>
+      rankLayout(ctx, rank, twoColumns ? rankWidth / 2 : rankWidth, spacious, singlePlace),
+    );
+    const split = Math.ceil(lowItems.length / 2);
+    const left = twoColumns ? lowItems.slice(0, split) : lowItems;
+    const right = twoColumns ? lowItems.slice(split) : [];
+    return { high, left, right, totalHeight: sum(high) + Math.max(sum(left), sum(right)) };
+  };
+  const spaciousLayout = layout(true);
+  const { high, left, right, totalHeight } =
+    spaciousLayout.totalHeight <= maxHeight ? spaciousLayout : layout(false);
   const scale = Math.min(1, maxHeight / Math.max(totalHeight, 1));
   ctx.save();
   ctx.translate(rankX, startY);
   ctx.scale(scale, scale);
-  const drawnPlaces = new Set<number>();
+  const drawnPlaces = new Set<string>();
   const drawItem = (item: RankLayout, x: number, y: number) => {
-    drawRank(ctx, item, x, y, !drawnPlaces.has(item.rank.place));
-    drawnPlaces.add(item.rank.place);
+    drawRank(ctx, item, x, y, !drawnPlaces.has(item.rank.key));
+    drawnPlaces.add(item.rank.key);
   };
   let y = 0;
   for (const item of high) {
@@ -789,6 +875,50 @@ function drawRanks(
   ctx.restore();
 }
 
+function drawSinglePlace(
+  ctx: CanvasRenderingContext2D,
+  ranks: DisplayRank[],
+  top: number,
+  bottom: number,
+) {
+  const first = ranks[0];
+  if (!first) return;
+  const width = 1026;
+  const items = ranks.map((rank) => rankLayout(ctx, rank, width, false, true, true));
+  const labelHeight = 53 * 1.2 + 12;
+  const totalHeight = labelHeight + items.reduce((sum, item) => sum + item.height, 0);
+  const scale = Math.min(1, Math.max(0, bottom - top) / totalHeight);
+  ctx.save();
+  ctx.translate(540, top);
+  ctx.scale(scale, scale);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = first.highlighted ? "#cffe00" : "#fffaf3";
+  const family = first.place === null ? "Noto Sans JP" : "Chakra Petch";
+  setFont(ctx, 53, family, 700, first.place !== null);
+  const labelWidth = ctx.measureText(first.label).width;
+  if (labelWidth > width) {
+    setFont(ctx, 53 * width / labelWidth, family, 700, first.place !== null);
+  }
+  drawCenteredText(ctx, first.label, 0, 53 * 0.6, width);
+  let y = labelHeight;
+  for (const item of items) {
+    ctx.fillStyle = item.rank.highlighted ? "#cffe00" : "#fffaf3";
+    item.names.forEach((name, index) => {
+      setFont(ctx, item.nameSize, "Noto Sans JP", 700);
+      ctx.textBaseline = "alphabetic";
+      drawCenteredText(ctx, name, 0, y + (index + 0.5) * item.nameSize * 1.2 + index * NAME_GAP, width);
+    });
+    setFont(ctx, 19, "Noto Sans JP", 500);
+    ctx.textBaseline = "top";
+    item.extra.forEach((line, index) =>
+      ctx.fillText(line, 0, y + item.namesHeight + index * 24, width),
+    );
+    y += item.height;
+  }
+  ctx.restore();
+}
+
 function drawPointsNotice(
   ctx: CanvasRenderingContext2D,
   ranks: Rank[],
@@ -796,7 +926,7 @@ function drawPointsNotice(
 ) {
   const hasDisplayedPoints = ranks.some(
     (rank) =>
-      rankNumber(rank) !== null &&
+      (rankNumber(rank) !== null || Boolean(rank.customRank?.trim())) &&
       rank.names.trim() &&
       rank.showPoints &&
       rank.points.trim(),
@@ -823,6 +953,7 @@ export function renderImage(
   form: FormData,
   photo: HTMLImageElement | null,
   crop: Crop,
+  logo: HTMLImageElement | null = null,
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("画像の描画を開始できませんでした。");
@@ -856,7 +987,20 @@ export function renderImage(
   );
   ctx.drawImage(assets.upperLeft, 26, 70, 53, 53);
   ctx.drawImage(assets.bottomRight, 1002, form.photoHeight - 26.5, 53, 53);
-  ctx.drawImage(assets.stick, 895, 58, 160, 160);
+  if (logo) {
+    const size = 160 * form.logoScale / 100;
+    const scale = Math.min(size / logo.naturalWidth, size / logo.naturalHeight);
+    const width = logo.naturalWidth * scale;
+    const height = logo.naturalHeight * scale;
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    ctx.drawImage(logo, 1055 - width, 70, width, height);
+    ctx.restore();
+  } else {
+    ctx.drawImage(assets.stick, 895, 58, 160, 160);
+  }
   if (!photo) {
     ctx.drawImage(
       assets.noImage,
@@ -882,12 +1026,10 @@ export function renderImage(
       false,
       form.matchInfoWidth,
     );
-    drawGameType(ctx, form, rankY + 10);
-    const upperBottom = rankY + Math.max(infoHeight, 124);
+    const gameHeight = drawGameType(ctx, form, rankY + 10);
+    const upperBottom = rankY + Math.max(infoHeight, 124, gameHeight + 10);
     const hasComment = Boolean(form.comment.trim());
-    const commentY = Math.max(rankY + 430, upperBottom + 150 + 32 + 36);
-    const quoteSize = hasComment ? drawMatchComment(ctx, assets, form, commentY) : 0;
-    const lowerTop = hasComment ? commentY - quoteSize : 1325;
+    const lowerTop = hasComment ? drawBottomComment(ctx, assets, form, 1100) : 1325;
     const availableHeight = lowerTop - upperBottom - 32;
     const bounds = matchPlayerBounds(form.players);
     const naturalPlayerHeight = bounds.bottom - bounds.top;
@@ -896,8 +1038,17 @@ export function renderImage(
     const playerTop = upperBottom + (lowerTop - upperBottom - playerHeight) / 2;
     drawMatchPlayers(ctx, form.players, playerTop - bounds.top * scale, scale);
   } else {
-    drawInfo(ctx, assets, form, rankY, 1300 - rankY);
-    drawRanks(ctx, form.ranks, form.infoWidth, rankY, 1300 - rankY);
+    const ranks = displayedRanks(form.ranks);
+    if (ranks.length > 0 && new Set(ranks.map((rank) => rank.key)).size === 1) {
+      const infoHeight = drawInfo(ctx, assets, form, rankY, 260, true, false);
+      const lowerTop = form.comment.trim()
+        ? drawBottomComment(ctx, assets, form, 1100)
+        : 1300;
+      drawSinglePlace(ctx, ranks, rankY + infoHeight + 36, lowerTop - 20);
+    } else {
+      drawInfo(ctx, assets, form, rankY, 1300 - rankY);
+      drawRanks(ctx, ranks, form.infoWidth, rankY, 1300 - rankY);
+    }
     drawPointsNotice(ctx, form.ranks, assets.themeTextColor);
   }
   ctx.drawImage(assets.footerLeft, 0, 1154, 345, 345);

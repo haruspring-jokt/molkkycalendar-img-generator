@@ -37,6 +37,7 @@ function render(
   drawnImages = [],
   imageCalls = [],
   themeTextColor = "#edc2a8",
+  logo = null,
 ) {
   const calls = [];
   let transform = { x: 0, y: 0, sx: 1, sy: 1 };
@@ -71,7 +72,7 @@ function render(
     clearRect() { },
     drawImage(image, ...args) {
       drawnImages.push(image);
-      imageCalls.push({ image, args });
+      imageCalls.push({ image, args, shadowColor: this.shadowColor, shadowBlur: this.shadowBlur });
     },
     save() {
       stack.push({ ...transform });
@@ -113,7 +114,7 @@ function render(
     x: 50,
     y: 50,
     zoom: 1,
-  });
+  }, logo);
   return calls;
 }
 
@@ -192,7 +193,7 @@ test("theme-specific parts follow the selected background while common parts sta
 
 test("NO IMAGE and the points notice use the selected theme color", () => {
   const form = initialForm();
-  form.ranks[0] = { ...form.ranks[0], names: "選手", points: "42" };
+  form.ranks[0] = { ...form.ranks[0], names: "選手", points: "42", showPoints: true };
   for (const color of ["#aac5eb", "#edc2a8"]) {
     const calls = render(form, undefined, [], [], color);
     assert.equal(
@@ -308,7 +309,7 @@ test("match players are vertically centered between game info and comment", () =
       const imageCalls = [];
       const calls = render(form, undefined, [], imageCalls);
       const first = calls.find((call) => call.text === "選手0");
-      const firstOffset = count === 2 ? 8 + 44 + 58 * 0.275 : 2 + 25 + 38 * 0.275;
+      const firstOffset = count === 2 ? 8 + 53 + 64 * 0.275 : 2 + 25 + 38 * 0.275;
       const infoBottom = 670 + 124;
       const quoteTop = imageCalls.find((call) => call.image.name === "quoteStart").args[1];
       const naturalHeight = count === 2 ? 122 : (count - 1) * 76 + 48;
@@ -323,11 +324,15 @@ test("match players are vertically centered between game info and comment", () =
 test("without a comment, match players are centered above the footer", () => {
   const form = initialForm();
   form.mode = "match";
+  form.players.forEach((player) => {
+    player.sets = "";
+    player.outcome = "";
+  });
   form.players[0].name = "選手0";
   const calls = render(form);
   const playerTop =
-    calls.find((call) => call.text === "選手0").absoluteY - (-15 + 44 + 58 * 0.275);
-  assert.ok(Math.abs((playerTop - (670 + 124)) - (1325 - playerTop - 58)) < 1e-8);
+    calls.find((call) => call.text === "選手0").absoluteY - (32 + 64 * 0.275);
+  assert.ok(Math.abs((playerTop - (670 + 124)) - (1325 - playerTop - 64)) < 1e-8);
 });
 
 test("match player list stays centered and expands for longer names", () => {
@@ -370,6 +375,96 @@ test("match game type supports custom labels and best X", () => {
   form.gameType = "ベストX";
   form.gameTypeBestOf = "8";
   assert.ok(render(form).some((call) => call.text === "ベスト8"));
+});
+
+test("custom game labels can be cleared and victory conditions accompany the subtitle", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.gameType = "その他";
+  form.gameTypeOther = "";
+  form.gameTypeSubtitle = "";
+  form.victoryCondition = "3セット先取";
+  let calls = render(form);
+  assert.ok(!calls.some((call) => call.text === "試合" || call.text === "MATCH"));
+  assert.ok(calls.some((call) => call.text === "3セット先取"));
+  form.gameType = "決勝";
+  calls = render(form);
+  assert.match(calls.find((call) => call.text === "FINAL | 3セット先取").font, /400 .*"Noto Sans JP"/);
+  form.gameType = "練習試合";
+  form.victoryCondition = "";
+  calls = render(form);
+  assert.ok(calls.some((call) => call.text === "練習試合"));
+  assert.ok(calls.some((call) => call.text === "PRACTICE MATCH"));
+});
+
+test("game subtitles wrap to at most two compact lines before shrinking", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.gameType = "その他";
+  form.gameTypeSubtitle = "あ".repeat(30);
+  form.matchInfoWidth = MATCH_INFO_WIDTH_MAX;
+  const subtitleLines = () => render(form).filter((call) => call.text.includes("あ"));
+  let lines = subtitleLines();
+  assert.equal(lines.length, 2);
+  assert.equal(lines.map((line) => line.text).join(""), form.gameTypeSubtitle);
+  assert.equal(fontSize(lines[0]), 20);
+  assert.ok(lines.every((line) => line.font.includes('"Noto Sans JP"')));
+  assert.equal(lines[1].y - lines[0].y, 24);
+  form.gameTypeSubtitle = "あ".repeat(100);
+  lines = subtitleLines();
+  assert.equal(lines.length, 2);
+  assert.equal(lines.map((line) => line.text).join(""), form.gameTypeSubtitle);
+  assert.ok(fontSize(lines[0]) < 20);
+  assert.ok(lines.every((line) => line.font.includes('"Noto Sans JP"')));
+  assert.ok(lines.every((line) => line.text.length * fontSize(line) * 0.6 <= line.maxWidth + 1e-6));
+});
+
+test("two-player names align with their scores, including when details are present", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players[0].sets = "3";
+  form.players[1].sets = "2";
+  let calls = render(form);
+  const center = (call) => call.absoluteY - fontSize(call) * 0.275;
+  assert.equal(center(calls.find((call) => call.text === "選手名1")), center(calls.find((call) => call.text === "3")));
+  const leftScore = calls.find((call) => call.text === "3");
+  const rightScore = calls.find((call) => call.text === "2");
+  assert.ok(rightScore.x - rightScore.maxWidth / 2 - (leftScore.x + leftScore.maxWidth / 2) >= 40);
+  assert.equal(fontSize(calls.find((call) => call.text === "選手名1")), 64);
+  form.players[0].details = "所属";
+  calls = render(form);
+  const name = calls.find((call) => call.text === "選手名1");
+  const details = calls.find((call) => call.text === "所属");
+  const groupTop = center(name) - fontSize(name) / 2;
+  const groupBottom = center(details) + fontSize(details) / 2;
+  assert.equal((groupTop + groupBottom) / 2, center(calls.find((call) => call.text === "3")));
+});
+
+test("uploaded logos replace the stick and retain their aspect ratio with a shadow in both modes", () => {
+  for (const mode of ["tournament", "match"]) {
+    const form = initialForm();
+    form.mode = mode;
+    const logo = { name: "logo", naturalWidth: 400, naturalHeight: 200 };
+    const images = [];
+    render(form, undefined, [], images, undefined, logo);
+    assert.ok(!images.some((call) => call.image.name === "stick"));
+    const call = images.find((entry) => entry.image === logo);
+    assert.deepEqual(call.args, [895, 70, 160, 80]);
+    assert.equal(call.shadowColor, "rgba(0, 0, 0, 0.35)");
+    assert.equal(call.shadowBlur, 12);
+  }
+});
+
+test("logo scaling keeps its top right corner fixed at each size limit", () => {
+  const form = initialForm();
+  const logo = { name: "logo", naturalWidth: 200, naturalHeight: 400 };
+  for (const [scale, width, height] of [[50, 40, 80], [100, 80, 160], [200, 160, 320]]) {
+    form.logoScale = scale;
+    const images = [];
+    render(form, undefined, [], images, undefined, logo);
+    const call = images.find((entry) => entry.image === logo);
+    assert.deepEqual(call.args, [1055 - width, 70, width, height]);
+  }
 });
 
 test("match info and game title use adjacent adjustable widths", () => {
@@ -430,7 +525,7 @@ test("match player labels use independent widths and scores show outcomes below 
   }
   const rightName = find(after, "選手B");
   const rightScore = find(after, "2");
-  assert.ok(rightName.x - (rightScore.x + rightScore.maxWidth / 2) <= 16.001);
+  assert.ok(Math.abs(rightName.x - (rightScore.x + rightScore.maxWidth / 2) - 32) < 1e-8);
 });
 
 test("match long comments reflow across full width instead of shrinking horizontally", () => {
@@ -465,8 +560,35 @@ test("match comment stays below a long player list with maximum photo height", (
   assert.ok(comment.absoluteY < 1300);
 });
 
+test("comment positions remain fixed at the bottom as photo height changes in both modes", () => {
+  for (const mode of ["tournament", "match"]) {
+    for (const comment of ["コメント", "長いコメントです。".repeat(12)]) {
+      for (const author of ["", "記録者"]) {
+        const form = initialForm();
+        form.mode = mode;
+        form.comment = comment;
+        form.author = author;
+        const positions = [500, 607.5, 650].map((height) => {
+          form.photoHeight = height;
+          const calls = render(form);
+          const lines = calls.filter((call) => call.font.includes('"Noto Serif JP"'));
+          const byline = calls.find((call) => call.text === "── 記録者");
+          const last = byline ?? lines.at(-1);
+          const bottom = last.absoluteY + (byline ? (mode === "match" ? 27 : 18 * 1.3 + 6) : 29 * 1.3 + 8);
+          assert.ok(Math.abs(bottom - 1300) < 1e-8);
+          return [...lines.map((line) => line.absoluteY), ...(byline ? [byline.absoluteY] : [])];
+        });
+        assert.deepEqual(positions[0], positions[1], mode);
+        assert.deepEqual(positions[1], positions[2], mode);
+        assert.ok(positions[0].at(-1) < 1325);
+      }
+    }
+  }
+});
+
 test("photo height adjusts its crop and moves the lower sections together", () => {
   const form = initialForm();
+  form.eventType = "個人戦";
   form.ranks[0] = { ...form.ranks[0], names: "優勝者" };
   const defaultImageCalls = [];
   const defaultCalls = render(form, undefined, [], defaultImageCalls);
@@ -506,7 +628,7 @@ test("photo height adjusts its crop and moves the lower sections together", () =
 
 test("points notice appears only when a rank with displayed points is rendered", () => {
   const form = initialForm();
-  form.ranks[0] = { ...form.ranks[0], names: "優勝者", points: "42" };
+  form.ranks[0] = { ...form.ranks[0], names: "優勝者", points: "42", showPoints: true };
   const visibleCalls = render(form);
   const visibleNotice = visibleCalls.map((call) => call.text).join("");
   assert.ok(visibleNotice.includes("表示ポイントは、"));
@@ -521,7 +643,7 @@ test("points notice appears only when a rank with displayed points is rendered",
   for (const rank of [
     { ...form.ranks[0], showPoints: false },
     { ...form.ranks[0], names: "" },
-    { ...form.ranks[0], customRank: "invalid" },
+    { ...form.ranks[0], customRank: " " },
   ]) {
     form.ranks = [rank];
     const calls = render(form);
@@ -541,6 +663,7 @@ test("event text preserves line breaks, splits series on spaces, and separates t
     organizer: "主催者一\n主催者二",
     date: "2026-06-01",
     location: "東京\n会場",
+    eventType: "個人戦",
     comment: "楽しかった",
   });
   const calls = render(form);
@@ -589,6 +712,7 @@ test("organizer and following event details have equal vertical spacing", () => 
     date: "2026-01-01",
     location: "東京都",
     participants: "30",
+    eventType: "個人戦",
   });
   const calls = render(form);
   const yOf = (text) => calls.find((call) => call.text === text).y;
@@ -731,6 +855,7 @@ test("rank labels align with names, duplicates appear once, and details follow e
     ...form.ranks[1],
     names: "二位の一人目",
     points: "42",
+    showPoints: true,
     affiliation: "チーム",
     area: "東京",
     showAffiliation: true,
@@ -769,12 +894,125 @@ test("multiline names share a font size sized to the longest line", () => {
   assert.ok(long.y > first.y);
 });
 
+test("a single displayed place uses first-place sizing without changing its highlighting", () => {
+  const form = initialForm();
+  for (const [place, customRank, labelText] of [[2, null, "2nd"], [5, null, "5th"], [9, null, "9th"], [1, "17", "17th"]]) {
+    form.ranks = [
+      { ...newRank(place), customRank, names: "選手", highlighted: false },
+      { ...newRank(3), names: "" },
+    ];
+    const calls = render(form);
+    const name = calls.find((call) => call.text === "選手");
+    const label = calls.find((call) => call.text === labelText);
+    assert.equal(fontSize(name), 70);
+    assert.equal(fontSize(label), 53);
+    assert.equal(name.color, "#fffaf3");
+  }
+});
+
+test("same-place entries are enlarged while multiple places retain their usual sizes", () => {
+  const form = initialForm();
+  form.ranks = [
+    { ...newRank(3), names: "選手A" },
+    { ...newRank(3), names: "選手B" },
+  ];
+  let calls = render(form);
+  assert.equal(fontSize(calls.find((call) => call.text === "選手A")), 70);
+  assert.equal(fontSize(calls.find((call) => call.text === "選手B")), 70);
+  assert.equal(calls.filter((call) => call.text === "3rd").length, 1);
+  form.ranks[1].rank = 4;
+  calls = render(form);
+  assert.equal(fontSize(calls.find((call) => call.text === "選手A")), 52);
+});
+
+test("custom text ranks use Japanese text, follow numeric places, and display their points", () => {
+  const form = initialForm();
+  form.ranks = [
+    { ...newRank(1), customRank: "ベスト32", names: "選手A", showPoints: true, points: "5" },
+    { ...newRank(1), customRank: "17", names: "選手B" },
+    { ...newRank(2), names: "選手C" },
+    { ...newRank(1), customRank: "敢闘賞", names: "選手D" },
+  ];
+  const calls = render(form);
+  const find = (text) => calls.find((call) => call.text === text);
+  assert.ok(find("選手C").absoluteY < find("選手B").absoluteY);
+  assert.ok(find("選手B").absoluteY < find("選手A").absoluteY);
+  assert.ok(find("選手A").absoluteY < find("選手D").absoluteY);
+  assert.match(find("ベスト32").font, /"Noto Sans JP"/);
+  assert.ok(find("5 Pts."));
+  assert.ok(calls.some((call) => call.text.includes("表示ポイントは、")));
+});
+
+test("custom rank labels fit above names in the single-place layout", () => {
+  const form = initialForm();
+  form.ranks = [{ ...newRank(1), customRank: "ベスト32", names: "選手" }];
+  let calls = render(form);
+  let label = calls.find((call) => call.text === "ベスト32");
+  let name = calls.find((call) => call.text === "選手");
+  assert.equal(fontSize(name), 70);
+  assert.equal(label.absoluteX, name.absoluteX);
+  assert.ok(label.absoluteY < name.absoluteY);
+  form.ranks[0].customRank = "長い順位の説明".repeat(12);
+  calls = render(form);
+  label = calls.find((call) => call.text === form.ranks[0].customRank);
+  name = calls.find((call) => call.text === "選手");
+  assert.ok(fontSize(label) < 53);
+  assert.ok(label.text.length * fontSize(label) * 0.6 <= label.maxWidth + 1e-8);
+  assert.equal(label.absoluteX, name.absoluteX);
+  assert.ok(label.absoluteY < name.absoluteY);
+});
+
+test("one place uses a padded stacked layout and full-width comment, switching back for multiple places", () => {
+  const form = initialForm();
+  form.ranks = [{ ...newRank(3), names: "選手A", showPoints: true, points: "5" }];
+  form.comment = "コメント";
+  let calls = render(form);
+  const find = (text) => calls.find((call) => call.text === text);
+  const label = find("3rd");
+  const name = find("選手A");
+  const info = find(form.title);
+  assert.equal(label.absoluteX, name.absoluteX);
+  assert.ok(label.absoluteY > info.absoluteY + 36);
+  assert.ok(label.absoluteY < name.absoluteY);
+  assert.ok(name.absoluteY < find("5 Pts.").absoluteY);
+  assert.ok(find("5 Pts.").absoluteY < find("コメント").absoluteY);
+  assert.equal(find("コメント").maxWidth, 1014);
+  const singleCommentY = find("コメント").absoluteY;
+  form.mode = "match";
+  assert.equal(render(form).find((call) => call.text === "コメント").absoluteY, singleCommentY);
+  form.mode = "tournament";
+  form.ranks.push({ ...newRank(4), names: "選手B" });
+  calls = render(form);
+  assert.ok(find("3rd").absoluteX < find("選手A").absoluteX);
+  assert.equal(find("コメント").maxWidth, form.infoWidth - 12);
+});
+
+test("lower ranks match second-place size when there is room and use compact sizes when crowded", () => {
+  const form = initialForm();
+  let calls = render(form);
+  const sizeOf = (text) => fontSize(calls.find((call) => call.text === text));
+  assert.equal(sizeOf("2nd Player"), 52);
+  assert.equal(sizeOf("3rd Player"), 52);
+  assert.equal(sizeOf("4th Player"), 52);
+  form.ranks = Array.from({ length: 8 }, (_, index) => ({
+    ...newRank(index + 1),
+    names: `選手${index + 1}`,
+    points: "1",
+    showPoints: true,
+  }));
+  calls = render(form);
+  assert.equal(sizeOf("選手2"), 52);
+  assert.equal(sizeOf("選手3"), 32);
+  assert.equal(sizeOf("選手5"), 26);
+});
+
 test("dense rank lists start higher and use the expanded vertical area", () => {
   const form = initialForm();
   form.ranks = Array.from({ length: 16 }, (_, index) => ({
     ...newRank(index + 1),
     names: `選手${index + 1}`,
     points: "1",
+    showPoints: true,
   }));
   const calls = render(form);
   const firstPlace = calls.find((call) => call.text === "1st");
@@ -788,7 +1026,7 @@ test("dense rank lists start higher and use the expanded vertical area", () => {
 test("multiple names have extra spacing and details and later ranks remain below them", () => {
   const form = initialForm();
   form.ranks = [
-    { ...form.ranks[0], names: "一人目\n二人目", points: "42" },
+    { ...form.ranks[0], names: "一人目\n二人目", points: "42", showPoints: true },
     { ...form.ranks[1], names: "次の順位" },
   ];
   const calls = render(form);
@@ -803,7 +1041,10 @@ test("multiple names have extra spacing and details and later ranks remain below
 test("layout width reallocates space between event information and rank names", () => {
   const form = initialForm();
   form.title = "大会情報の長い名前".repeat(3);
-  form.ranks = [{ ...form.ranks[0], names: "長い選手名".repeat(8) }];
+  form.ranks = [
+    { ...form.ranks[0], names: "長い選手名".repeat(8) },
+    { ...form.ranks[1], names: "二位" },
+  ];
   form.infoWidth = INFO_WIDTH_MIN;
   const narrow = render(form);
   form.infoWidth = INFO_WIDTH_MAX;

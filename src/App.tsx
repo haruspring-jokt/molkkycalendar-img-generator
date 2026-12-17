@@ -41,6 +41,7 @@ import type { Assets, Crop } from "./render";
 import logoUrl from "../asset/parts/jaja_logo.svg";
 
 const STORAGE_KEY = "molkky-tulos-draft-v1";
+const LOGO_MAX_BYTES = 1024 * 1024;
 
 const RELATED_LINK_GROUPS = [
   {
@@ -201,6 +202,9 @@ function App() {
   const [file, setFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
   const [photoLoading, setPhotoLoading] = useState(false);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logo, setLogo] = useState<HTMLImageElement | null>(null);
+  const [logoLoading, setLogoLoading] = useState(false);
   const [crop, setCrop] = useState<Crop>({ x: 50, y: 50, zoom: 1 });
   const [previewOpen, setPreviewOpen] = useState(false);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
@@ -208,6 +212,7 @@ function App() {
   const modalCanvasRef = useRef<HTMLCanvasElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const logoFileRef = useRef<HTMLInputElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuCloseButtonRef = useRef<HTMLButtonElement>(null);
   const linkDrawerRef = useRef<HTMLElement>(null);
@@ -263,7 +268,6 @@ function App() {
           document.fonts.load('700 32px "Noto Serif JP"', "コメント"),
           document.fonts.load('400 32px "Noto Sans JP"', "大会結果"),
           document.fonts.load('500 32px "Noto Sans JP"', "大会結果"),
-          document.fonts.load('400 32px "Chakra Petch"'),
         ]);
         await document.fonts.ready;
       } catch {
@@ -356,6 +360,36 @@ function App() {
     };
   }, [file]);
 
+  useEffect(() => {
+    if (!logoFile) {
+      setLogo(null);
+      setLogoLoading(false);
+      return;
+    }
+    let active = true;
+    setLogo(null);
+    setLogoLoading(true);
+    const url = URL.createObjectURL(logoFile);
+    const image = new Image();
+    image.onload = () => {
+      if (active) {
+        setLogo(image);
+        setLogoLoading(false);
+      }
+    };
+    image.onerror = () => {
+      if (active) {
+        setLogoLoading(false);
+        setMessage("ロゴを読み込めませんでした。別の画像を選択してください。");
+      }
+    };
+    image.src = url;
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+    };
+  }, [logoFile]);
+
   useLayoutEffect(() => {
     if (
       !assets ||
@@ -363,7 +397,10 @@ function App() {
       background.name !== form.background ||
       !fontsReady ||
       !canvasRef.current ||
-      photoLoading
+      photoLoading ||
+      logoLoading ||
+      (file && !photo) ||
+      (logoFile && !logo)
     )
       return;
     try {
@@ -374,6 +411,7 @@ function App() {
         form,
         photo,
         crop,
+        logo,
       );
       if (previewOpen && modalCanvasRef.current) {
         renderImage(
@@ -383,6 +421,7 @@ function App() {
           form,
           photo,
           crop,
+          logo,
         );
       }
     } catch (error) {
@@ -396,11 +435,15 @@ function App() {
     photo,
     crop,
     photoLoading,
+    file,
+    logoFile,
+    logo,
+    logoLoading,
     previewOpen,
   ]);
 
   function updateField(
-    key: Exclude<keyof FormData, "ranks" | "infoWidth" | "matchInfoWidth" | "photoHeight">,
+    key: Exclude<keyof FormData, "ranks" | "infoWidth" | "matchInfoWidth" | "photoHeight" | "logoScale">,
     value: string,
   ) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -411,7 +454,21 @@ function App() {
     setForm((current) => ({
       ...current,
       photoHeight: PHOTO_HEIGHT_DEFAULT,
+      logoScale: 100,
     }));
+  }
+
+  function resetAll() {
+    if (!window.confirm("すべての入力内容がリセットします。よろしいですか？")) return;
+    setForm(initialForm());
+    setFile(null);
+    setPhoto(null);
+    setLogoFile(null);
+    setLogo(null);
+    setCrop({ x: 50, y: 50, zoom: 1 });
+    setMessage("");
+    if (fileRef.current) fileRef.current.value = "";
+    if (logoFileRef.current) logoFileRef.current.value = "";
   }
 
   function resetInfoWidth() {
@@ -487,13 +544,34 @@ function App() {
     setFile(selected);
   }
 
+  function changeLogo(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setMessage("ロゴには画像ファイルを選択してください。");
+      event.target.value = "";
+      return;
+    }
+    if (selected.size > LOGO_MAX_BYTES) {
+      setMessage("ロゴ画像は1MB以内にしてください。");
+      event.target.value = "";
+      return;
+    }
+    setMessage("");
+    setLogo(null);
+    setLogoLoading(true);
+    setLogoFile(selected);
+  }
+
   const ready = Boolean(
     assets &&
     background &&
     background.name === form.background &&
     fontsReady &&
     !photoLoading &&
-    (!file || photo),
+    (!file || photo) &&
+    !logoLoading &&
+    (!logoFile || logo),
   );
 
   function openPreview() {
@@ -656,7 +734,8 @@ function App() {
                 !background ||
                 background.name !== form.background ||
                 !fontsReady ||
-                photoLoading) && (
+                photoLoading ||
+                logoLoading) && (
                   <div className="loading-overlay">
                     {backgroundError || "画像を準備しています…"}
                   </div>
@@ -701,6 +780,13 @@ function App() {
                   <LaIcon icon={lasImage} />
                 </span>
                 <h2 className="title is-5">Mode</h2>
+                <button
+                  className="button is-ghost is-small adjustment-reset has-text-danger"
+                  type="button"
+                  onClick={resetAll}
+                >
+                  すべてリセット
+                </button>
               </div>
               <div className="field has-addons mode-buttons" role="group" aria-label="画像モード">
                 <p className="control">
@@ -741,7 +827,7 @@ function App() {
                 <button
                   className="button is-ghost is-small adjustment-reset"
                   type="button"
-                  aria-label="メイン写真の調整をリセット"
+                  aria-label="写真の位置とロゴの大きさの調整をリセット"
                   onClick={resetPhotoAdjustments}
                 >
                   <LaIcon icon={lasUndo} />
@@ -762,7 +848,7 @@ function App() {
                   {file ? "写真を変更" : "写真を選択"}
                 </label>
                 <span className="file-name-text">
-                  {file?.name ?? "未選択時はデフォルト画像が使用されます"}
+                  {file?.name ?? "未選択"}
                 </span>
                 {file && (
                   <button
@@ -834,6 +920,55 @@ function App() {
                   </Field>
                 </div>
               )}
+              <div className="logo-field">
+                <span className="label">ロゴ 大会やチームの画像（1MB以内）</span>
+                <input
+                  ref={logoFileRef}
+                  id="logo"
+                  className="file-input-native"
+                  type="file"
+                  accept="image/*"
+                  onChange={changeLogo}
+                />
+                <div className="photo-actions">
+                  <label htmlFor="logo" className="button is-light">
+                    <LaIcon icon={lasImage} /> {logoFile ? "ロゴを変更" : "ロゴを選択"}
+                  </label>
+                  <span className="file-name-text">
+                    {logoFile?.name ?? "未選択"}
+                  </span>
+                  {logoFile && (
+                    <button
+                      className="button is-ghost is-small"
+                      type="button"
+                      onClick={() => {
+                        setLogoFile(null);
+                        if (logoFileRef.current) logoFileRef.current.value = "";
+                      }}
+                    >
+                      <LaIcon icon={lasTrash} /> 削除
+                    </button>
+                  )}
+                </div>
+                {logoFile && (
+                  <Field label={`ロゴの大きさ ${form.logoScale}%`}>
+                    <input
+                      className="slider"
+                      type="range"
+                      min="50"
+                      max="200"
+                      step="1"
+                      value={form.logoScale}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          logoScale: Number(event.target.value),
+                        }))
+                      }
+                    />
+                  </Field>
+                )}
+              </div>
             </section>
 
             <section className="editor-card">
@@ -987,7 +1122,7 @@ function App() {
                 <h2 className="title is-5">大会 Result</h2>
               </div>
               <p className="card-description">
-                同順位の選手・チームは、名前を改行するか、順位を追加して入力できます。
+                同順位の選手・チームは、名前を改行するか、順位を追加して入力できます。<br/>順位欄を1つだけにすると中央に表示されるので、自分の結果報告に利用できます。
               </p>
               <div className="rank-list">
                 {form.ranks.map((rank) => (
@@ -1040,17 +1175,15 @@ function App() {
                       </button>
                     </div>
                     {rank.customRank !== null && (
-                      <Field label="順位の数字">
+                      <Field label="順位">
                         <input
                           className="input"
-                          type="number"
-                          min="1"
-                          step="1"
+                          type="text"
                           value={rank.customRank}
                           onChange={(e) =>
                             updateRank(rank.id, { customRank: e.target.value })
                           }
-                          placeholder="例：17"
+                          placeholder="例：17、ベスト32"
                         />
                       </Field>
                     )}
@@ -1177,6 +1310,7 @@ function App() {
                         <option value="決勝">決勝</option>
                         <option value="準決勝">準決勝</option>
                         <option value="準々決勝">準々決勝</option>
+                        <option value="練習試合">練習試合</option>
                         <option value="その他">その他（自由入力）</option>
                         <option value="ベストX">ベストX</option>
                       </select>
@@ -1215,6 +1349,14 @@ function App() {
                       />
                     </Field>
                   )}
+                  <Field label="勝利条件">
+                    <input
+                      className="input"
+                      value={form.victoryCondition}
+                      onChange={(event) => updateField("victoryCondition", event.target.value)}
+                      placeholder="2セット先取、3セット合計点など"
+                    />
+                  </Field>
                 </section>
 
                 <section className="editor-card">

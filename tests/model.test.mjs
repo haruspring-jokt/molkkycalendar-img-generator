@@ -26,12 +26,14 @@ test('existing saved drafts load with the previous first-place emphasis', () => 
   assert.equal(restored.ranks[1].highlighted, false);
 });
 
-test('new ranks are not highlighted by default and saved choices are retained', () => {
+test('default ranks show four named places with only first highlighted and points hidden', () => {
   const form = initialForm();
-  assert.ok(form.ranks.every((rank) => !rank.highlighted));
-  form.ranks[0].highlighted = true;
+  assert.deepEqual(form.ranks.map((rank) => rank.names), ['1st Player', '2nd Player', '3rd Player', '4th Player']);
+  assert.deepEqual(form.ranks.map((rank) => rank.highlighted), [true, false, false, false]);
+  assert.ok(form.ranks.every((rank) => !rank.showPoints));
+  form.ranks[0].highlighted = false;
   form.ranks[1].highlighted = true;
-  assert.deepEqual(parseFormData(form).ranks.map((rank) => rank.highlighted), [true, true, false]);
+  assert.deepEqual(parseFormData(form).ranks.map((rank) => rank.highlighted), [false, true, false, false]);
 });
 
 test('saved drafts retain the layout width and old drafts receive the original width', () => {
@@ -58,6 +60,20 @@ test('photo height is saved, bounded, and defaults for older drafts', () => {
   }
   for (const height of [PHOTO_HEIGHT_MIN - 1, PHOTO_HEIGHT_MAX + 1, NaN]) {
     form.photoHeight = height;
+    assert.equal(parseFormData(form), null);
+  }
+});
+
+test('logo scale defaults for older drafts and is limited to 50 through 200 percent', () => {
+  const form = initialForm();
+  delete form.logoScale;
+  assert.equal(parseFormData(form).logoScale, 100);
+  for (const scale of [50, 100, 200]) {
+    form.logoScale = scale;
+    assert.equal(parseFormData(form).logoScale, scale);
+  }
+  for (const scale of [49, 201, 100.5, NaN]) {
+    form.logoScale = scale;
     assert.equal(parseFormData(form), null);
   }
 });
@@ -89,22 +105,40 @@ test('old drafts default to tournament mode and new match fields are retained', 
   delete form.gameTypeOther;
   delete form.gameTypeSubtitle;
   delete form.gameTypeBestOf;
+  delete form.victoryCondition;
   delete form.players;
   const restored = parseFormData(form);
   assert.equal(restored.mode, 'tournament');
   assert.equal(restored.gameType, '決勝');
-  assert.equal(restored.gameTypeSubtitle, '');
+  assert.equal(restored.gameTypeOther, '試合');
+  assert.equal(restored.gameTypeSubtitle, 'MATCH');
+  assert.equal(restored.victoryCondition, '');
   assert.equal(restored.players.length, 2);
+  assert.deepEqual(restored.players.map(({ name, sets, outcome }) => ({ name, sets, outcome })), [
+    { name: '選手名1', sets: '1', outcome: 'WIN' },
+    { name: '選手名2', sets: '1', outcome: 'WIN' },
+  ]);
 
   const matchForm = initialForm();
   matchForm.mode = 'match';
   matchForm.gameType = 'ベストX';
   matchForm.gameTypeBestOf = '8';
   matchForm.gameTypeSubtitle = 'PLACEMENT';
+  matchForm.victoryCondition = '3セット先取';
   matchForm.players[0].name = '選手A';
   matchForm.players[0].sets = '3';
   matchForm.players[0].outcome = 'DRAW';
   assert.deepEqual(parseFormData(matchForm), matchForm);
+});
+
+test('empty custom game labels remain empty and invalid victory conditions are rejected', () => {
+  const form = initialForm();
+  form.gameTypeOther = '';
+  form.gameTypeSubtitle = '';
+  assert.equal(parseFormData(form).gameTypeOther, '');
+  assert.equal(parseFormData(form).gameTypeSubtitle, '');
+  form.victoryCondition = 3;
+  assert.equal(parseFormData(form), null);
 });
 
 test('match drafts require at least one player and valid outcomes', () => {
