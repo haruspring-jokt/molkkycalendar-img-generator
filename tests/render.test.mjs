@@ -124,6 +124,9 @@ test("PNG backgrounds are selectable and the chosen image is drawn", async () =>
   assert.ok(backgroundNames.includes("aurora.png"));
   assert.ok(backgroundNames.includes("blueblack.png"));
   assert.ok(backgroundNames.includes("dark.png"));
+  assert.ok(backgroundNames.includes("rainy.png"));
+  assert.ok(backgroundNames.includes("christmas.png"));
+  assert.ok(backgroundNames.includes("forest.png"));
   await assert.rejects(loadBackground("missing.png"), /見つかりません/);
   const selected = { name: "selected background" };
   const drawnImages = [];
@@ -140,7 +143,7 @@ test("theme-specific parts follow the selected background while common parts sta
     }
   };
   try {
-    const blueBackgrounds = ["dark.png", "aurora.png", "blueblack.png"];
+    const blueBackgrounds = ["dark.png", "aurora.png", "blueblack.png", "forest.png"];
     const blueAssets = await Promise.all(blueBackgrounds.map(loadAssets));
     const orangeAssets = await Promise.all(
       backgroundNames
@@ -206,6 +209,22 @@ test("NO IMAGE and the points notice use the selected theme color", () => {
     assert.ok(noticeCalls.length > 0);
     assert.ok(noticeCalls.every((call) => call.color === color));
   }
+});
+
+test("NO IMAGE icon and label stay centered as the photo height changes", () => {
+  const form = initialForm();
+  const positions = [607.5, 650].map((photoHeight) => {
+    form.photoHeight = photoHeight;
+    const imageCalls = [];
+    const calls = render(form, undefined, [], imageCalls);
+    return {
+      iconY: imageCalls.find((call) => call.image.name === "noImage").args[1],
+      labelY: calls.find((call) => call.text === "NO IMAGE").absoluteY,
+    };
+  });
+
+  assert.equal(positions[1].iconY - positions[0].iconY, 21.25);
+  assert.equal(positions[1].labelY - positions[0].labelY, 21.25);
 });
 
 test("header SVGs are drawn below the photo and the tournament label leaves a gap at the photo edge", () => {
@@ -364,6 +383,39 @@ test("match player list stays centered and expands for longer names", () => {
   assert.ok(long.find((call) => call.text === form.players[0].name).absoluteX >= 27);
 });
 
+test("two-player scores stay centered and names align when only one player has details", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.players[0].name = "A";
+  form.players[0].details = "";
+  form.players[0].sets = "1";
+  form.players[1].name = "とても長い選手名";
+  form.players[1].details = "所属情報";
+  form.players[1].sets = "12";
+
+  const calls = render(form);
+  const leftName = calls.find((call) => call.text === "A");
+  const rightName = calls.find((call) => call.text === "とても長い選手名");
+  const leftScore = calls.find((call) => call.text === "1");
+  const rightScore = calls.find((call) => call.text === "12");
+  const details = calls.find((call) => call.text === "所属情報");
+
+  const textCenter = (call) =>
+    call.absoluteY - fontSize(call) * 0.275;
+  assert.equal(textCenter(leftName), textCenter(rightName));
+  assert.equal(textCenter(leftName), textCenter(leftScore));
+  assert.equal(textCenter(rightName), textCenter(rightScore));
+  const leftSpaceEdge = leftScore.absoluteX + leftScore.maxWidth / 2;
+  const rightSpaceEdge = rightScore.absoluteX - rightScore.maxWidth / 2;
+  assert.equal(rightSpaceEdge - leftSpaceEdge, 78);
+  assert.equal((leftSpaceEdge + rightSpaceEdge) / 2, 540);
+  assert.equal(leftScore.textAlign, "center");
+  assert.equal(rightScore.textAlign, "center");
+  assert.equal(leftName.textAlign, "right");
+  assert.equal(rightName.textAlign, "left");
+  assert.ok(details.absoluteY > rightName.absoluteY);
+});
+
 test("match game type supports custom labels and best X", () => {
   const form = initialForm();
   form.mode = "match";
@@ -375,6 +427,20 @@ test("match game type supports custom labels and best X", () => {
   form.gameType = "ベストX";
   form.gameTypeBestOf = "8";
   assert.ok(render(form).some((call) => call.text === "ベスト8"));
+});
+
+test("match game title and subtitle are vertically centered with tournament information", () => {
+  const form = initialForm();
+  form.mode = "match";
+  form.eventType = "個人戦";
+  const calls = render(form);
+  const lastInfo = calls.find((call) => call.text === "個人戦");
+  const title = calls.find((call) => call.text === "決勝");
+  const infoCenter =
+    (670 + lastInfo.absoluteY + 23 * 1.3 + 6) / 2;
+  const gameCenter = title.absoluteY + (88 + 20) / 2;
+
+  assert.ok(Math.abs(gameCenter - infoCenter) < 1e-8);
 });
 
 test("custom game labels can be cleared and victory conditions accompany the subtitle", () => {
@@ -429,15 +495,20 @@ test("two-player names align with their scores, including when details are prese
   assert.equal(center(calls.find((call) => call.text === "選手名1")), center(calls.find((call) => call.text === "3")));
   const leftScore = calls.find((call) => call.text === "3");
   const rightScore = calls.find((call) => call.text === "2");
-  assert.ok(rightScore.x - rightScore.maxWidth / 2 - (leftScore.x + leftScore.maxWidth / 2) >= 40);
+  const leftSpaceEdge = leftScore.absoluteX + leftScore.maxWidth / 2;
+  const rightSpaceEdge = rightScore.absoluteX - rightScore.maxWidth / 2;
+  assert.equal(rightSpaceEdge - leftSpaceEdge, 78);
+  assert.equal((leftSpaceEdge + rightSpaceEdge) / 2, 540);
+  assert.equal(leftScore.textAlign, "center");
+  assert.equal(rightScore.textAlign, "center");
   assert.equal(fontSize(calls.find((call) => call.text === "選手名1")), 64);
   form.players[0].details = "所属";
   calls = render(form);
   const name = calls.find((call) => call.text === "選手名1");
   const details = calls.find((call) => call.text === "所属");
-  const groupTop = center(name) - fontSize(name) / 2;
-  const groupBottom = center(details) + fontSize(details) / 2;
-  assert.equal((groupTop + groupBottom) / 2, center(calls.find((call) => call.text === "3")));
+  const score = calls.find((call) => call.text === "3");
+  assert.equal(center(name), center(score));
+  assert.ok(center(details) > center(name));
 });
 
 test("uploaded logos replace the stick and retain their aspect ratio with a shadow in both modes", () => {
@@ -521,11 +592,16 @@ test("match player labels use independent widths and scores show outcomes below 
     assert.match(number.font, /700 .*"Chakra Petch"/);
     assert.match(result.font, /700 .*"Chakra Petch"/);
     assert.equal(number.x, result.x);
+    assert.equal(number.textAlign, "center");
+    assert.equal(result.textAlign, "center");
     assert.ok(result.absoluteY > number.absoluteY);
   }
+  const leftName = find(after, "選手A");
   const rightName = find(after, "選手B");
+  const leftScore = find(after, "3");
   const rightScore = find(after, "2");
-  assert.ok(Math.abs(rightName.x - (rightScore.x + rightScore.maxWidth / 2) - 32) < 1e-8);
+  assert.ok(Math.abs(leftScore.x - leftScore.maxWidth / 2 - leftName.x - 32) < 1e-8);
+  assert.ok(Math.abs(rightName.x - rightScore.x - rightScore.maxWidth / 2 - 32) < 1e-8);
 });
 
 test("match long comments reflow across full width instead of shrinking horizontally", () => {
@@ -623,7 +699,7 @@ test("photo height adjusts its crop and moves the lower sections together", () =
   assert.equal(defaultTitle.absoluteY, 670);
   assert.equal(tallerTitle.absoluteY, 712.5);
   assert.equal(tallerEvent.absoluteY - defaultEvent.absoluteY, 42.5);
-  assert.equal(tallerRank.absoluteY - defaultRank.absoluteY, 42.5);
+  assert.equal(tallerRank.absoluteY - defaultRank.absoluteY, 21.25);
 });
 
 test("points notice appears only when a rank with displayed points is rendered", () => {
@@ -985,6 +1061,68 @@ test("one place uses a padded stacked layout and full-width comment, switching b
   calls = render(form);
   assert.ok(find("3rd").absoluteX < find("選手A").absoluteX);
   assert.equal(find("コメント").maxWidth, form.infoWidth - 12);
+});
+
+test("single-place rank details are vertically centered in the available area", () => {
+  const form = initialForm();
+  form.ranks = [{ ...newRank(1), names: "Winner" }];
+  const calls = render(form);
+  const label = calls.find((call) => call.text === "1st");
+
+  const infoHeight = 28 * 1.3 + 6;
+  const top = 670 + infoHeight + 36;
+  const bottom = 1280;
+  const totalHeight = 53 * 1.2 + 12 + 70 * 1.2 + 12;
+  const expectedY =
+    top +
+    (bottom - top - totalHeight) / 2 +
+    53 * 0.6 +
+    (53 * 0.7 - 53 * 0.15) / 2;
+  assert.ok(Math.abs(label.absoluteY - expectedY) < 1e-8);
+});
+
+test("single-place tournament information uses separate descriptive and event-detail columns", () => {
+  const form = initialForm();
+  form.ranks = [{ ...newRank(1), names: "Winner" }];
+  Object.assign(form, {
+    title: "Tournament",
+    series: "#Hash\nSubtitle",
+    organizer: "Organizer",
+    date: "2026-12-31",
+    location: "Tokyo",
+    eventType: "チーム戦",
+    participants: "4",
+  });
+  let calls = render(form);
+  const find = (text) => calls.find((call) => call.text === text);
+
+  assert.equal(find("Tournament").absoluteX, 27);
+  assert.equal(find("#Hash").absoluteX, 27);
+  assert.equal(find("Subtitle").absoluteX, 27);
+  assert.equal(find("Organizer").absoluteX, 556);
+  assert.equal(find("2026.12.31 Tokyo").absoluteX, 556);
+  assert.equal(find("チーム戦・4チーム参加").absoluteX, 556);
+  assert.ok(find("Organizer").absoluteY < find("2026.12.31 Tokyo").absoluteY);
+  assert.ok(find("Winner").absoluteY > find("チーム戦・4チーム参加").absoluteY);
+
+  form.ranks.push({ ...newRank(2), names: "Runner-up" });
+  calls = render(form);
+  assert.equal(find("2026.12.31 Tokyo").absoluteX, 27);
+});
+
+test("multiple ranks are vertically centered within the rank area", () => {
+  const form = initialForm();
+  form.ranks = [
+    { ...newRank(1), names: "First" },
+    { ...newRank(2), names: "Second" },
+  ];
+  const firstPlace = render(form).find((call) => call.text === "1st");
+  const availableHeight = 1300 - 670;
+  const rankHeight = (70 * 1.2 + 12) + (52 * 1.2 + 12);
+  const offset = (availableHeight - rankHeight) / 2;
+  const expectedY = 670 + offset + 70 * 0.6 + 53 * 0.275;
+
+  assert.ok(Math.abs(firstPlace.absoluteY - expectedY) < 1e-8);
 });
 
 test("lower ranks match second-place size when there is room and use compact sizes when crowded", () => {
